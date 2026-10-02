@@ -1,0 +1,538 @@
+// Masareef — expense tracker schema
+//
+// Design notes that the whole app depends on:
+//
+// 1. MONEY is stored as an integer in the currency's MINOR UNIT.
+//    JOD has 3 decimals (1 JOD = 1000 fils), USD has 2 (1 USD = 100 cents).
+//    Never store money as a float. See src/lib/money.ts for the helpers.
+//
+// 2. PLAIN DATES (due dates, transaction dates) are stored as "YYYY-MM-DD"
+//    strings, not DateTime. A bill due on the 5th is due on the 5th in every
+//    timezone; storing it as a timestamp invites off-by-one-day bugs.
+//    Only true timestamps (createdAt, paidAt) use DateTime.
+//
+// 3. NO NATIVE ENUMS. SQLite doesn't support them, and avoiding them keeps this
+//    schema portable to Postgres by changing only the datasource provider.
+//    The allowed values for every String union live in src/lib/enums.ts.
+//
+// 4. A PLAN generates OCCURRENCES. An occurrence only becomes a TRANSACTION
+//    (real money that moved) when it is confirmed. That separation is what makes
+//    "edit only this / this and future / all / all past" work correctly.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─────────────────────────────────────────────────────────────
+// Identity & sharing
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  image        String?
+  locale       String   @default("en") // en | ar
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships    Membership[]
+  invitesSent    Invite[]      @relation("InviteCreatedBy")
+  transactions   Transaction[] @relation("TxCreatedBy")
+}
+
+model Workspace {
+  id       String @id @default(cuid())
+  name     String
+  /// Reporting currency. Every transaction also stores baseAmount in this currency.
+  currency String @default("JOD")
+  locale   String @default("en") // en | ar
+  /// Day the financial month starts. 1 = calendar month; 25 = salary-day cycle.
+  monthStartDay Int @default(1)
+  /// How far ahead recurring occurrences are materialised, in months.
+  horizonMonths Int @default(24)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members       Membership[]
+  invites       Invite[]
+  areas         Area[]
+  categories    Category[]
+  accounts      Account[]
+  transactions  Transaction[]
+  plans         Plan[]
+  occurrences   Occurrence[]
+  budgets       Budget[]
+  people        Person[]
+  debts         DebtEntry[]
+  templates     Template[]
+  attachments   Attachment[]
+  exchangeRates ExchangeRate[]
+}
+
+model Membership {
+  id          String @id @default(cuid())
+  workspaceId String
+  userId      String
+  /// owner | editor | viewer
+  role        String @default("owner")
+
+  createdAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Invite {
+  id          String    @id @default(cuid())
+  workspaceId String
+  email       String
+  role        String    @default("editor")
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("InviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Dimensions: where money belongs (area) and what it was for (category)
+// ─────────────────────────────────────────────────────────────
+
+/// "Whose money is this?" — Personal, Company A, Salaries. A tag on every transaction.
+model Area {
+  id          String  @id @default(cuid())
+  workspaceId String
+  name        String
+  nameAr      String?
+  color       String  @default("#6c7fff")
+  icon        String  @default("wallet")
+  sortOrder   Int     @default(0)
+  archived    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  plans        Plan[]
+  occurrences  Occurrence[]
+  budgets      Budget[]
+  templates    Template[]
+
+  @@index([workspaceId, archived])
+}
+
+/// "What was it spent on?" — Food > Groceries, Utilities > Electricity. Two levels.
+model Category {
+  id          String  @id @default(cuid())
+  workspaceId String
+  parentId    String?
+  name        String
+  nameAr      String?
+  /// expense | income | both — controls which pickers show it
+  kind        String  @default("expense")
+  color       String  @default("#8b90b8")
+  icon        String  @default("tag")
+  sortOrder   Int     @default(0)
+  archived    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryTree")
+
+  transactions Transaction[]
+  plans        Plan[]
+  occurrences  Occurrence[]
+  budgets      Budget[]
+  templates    Template[]
+
+  @@index([workspaceId, archived])
+  @@index([parentId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Accounts
+// ─────────────────────────────────────────────────────────────
+
+model Account {
+  id          String @id @default(cuid())
+  workspaceId String
+  name        String
+  nameAr      String?
+  /// cash | bank | card | wallet
+  type        String @default("bank")
+  currency    String @default("JOD")
+  /// Balance before the first recorded transaction, in minor units.
+  /// For a credit card this is normally negative (money already owed).
+  openingBalance Int @default(0)
+
+  // Credit-card fields — null for every other account type.
+  /// Credit limit in minor units.
+  creditLimit  Int?
+  /// Day of month the statement closes (1-31).
+  statementDay Int?
+  /// Day of month the payment is due (1-31).
+  dueDay       Int?
+
+  color             String  @default("#6c7fff")
+  icon              String  @default("credit-card")
+  sortOrder         Int     @default(0)
+  archived          Boolean @default(false)
+  includeInTotals   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace          Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions       Transaction[] @relation("TxAccount")
+  incomingTransfers  Transaction[] @relation("TxToAccount")
+  plans              Plan[]
+  occurrences        Occurrence[]
+  templates          Template[]
+
+  @@index([workspaceId, archived])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Transactions — money that actually moved
+// ─────────────────────────────────────────────────────────────
+
+model Transaction {
+  id          String @id @default(cuid())
+  workspaceId String
+  /// expense | income | transfer | adjustment
+  type        String
+  /// Plain date "YYYY-MM-DD".
+  date        String
+  /// Always positive, in minor units of `currency`. Direction comes from `type`.
+  amount      Int
+  currency    String
+  /// Rate to the workspace currency, null when they are the same.
+  fxRate      Float?
+  /// `amount` converted into the workspace currency, in its minor units.
+  baseAmount  Int
+
+  /// Money leaves this account (expense/transfer) or arrives in it (income/adjustment).
+  accountId   String
+  /// Destination account — transfers only.
+  toAccountId String?
+
+  areaId     String?
+  categoryId String?
+  payee      String?
+  note       String?
+
+  /// Set when this transaction was created by confirming a plan occurrence.
+  planId String?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation("TxAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  toAccount Account?  @relation("TxToAccount", fields: [toAccountId], references: [id], onDelete: Restrict)
+  area      Area?     @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  plan      Plan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  createdBy User?     @relation("TxCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  occurrence  Occurrence?
+  attachments Attachment[]
+  debtEntries DebtEntry[]
+
+  @@index([workspaceId, date])
+  @@index([workspaceId, type, date])
+  @@index([accountId, date])
+  @@index([categoryId])
+  @@index([areaId])
+  @@index([planId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Plans — recurring bills and installment purchases
+// ─────────────────────────────────────────────────────────────
+
+model Plan {
+  id          String @id @default(cuid())
+  workspaceId String
+  /// recurring | installment
+  kind        String
+  /// expense | income
+  txType      String @default("expense")
+  title       String
+  titleAr     String?
+
+  // Defaults inherited by every occurrence this plan generates.
+  accountId  String
+  areaId     String?
+  categoryId String?
+  payee      String?
+  note       String?
+  currency   String @default("JOD")
+  /// Per-occurrence amount in minor units. For installments, the monthly payment.
+  amount     Int
+  /// fixed | variable — variable means `amount` is only an estimate for forecasting
+  /// and the real figure is entered when the occurrence is confirmed (electricity, water).
+  amountMode String @default("fixed")
+
+  // ── Recurrence rule ──
+  /// monthly | monthly_days | weekly | yearly
+  freq             String @default("monthly")
+  /// Every N periods. 2 + weekly = every two weeks.
+  interval         Int    @default(1)
+  /// JSON array of month days for monthly/monthly_days, e.g. "[1,15]".
+  byMonthDays      String?
+  /// JSON array of weekdays for weekly, 0=Sunday, e.g. "[5]".
+  byWeekdays       String?
+  /// clamp | skip — what to do when the 31st doesn't exist in a month.
+  endOfMonthPolicy String @default("clamp")
+
+  /// First due date, "YYYY-MM-DD".
+  startDate String
+  /// Optional last date, "YYYY-MM-DD". Null = open ended.
+  endDate   String?
+  /// Optional occurrence limit. For installments this is the number of months.
+  count     Int?
+
+  // ── Installment specifics ──
+  /// Full purchase price in minor units.
+  totalAmount Int?
+  /// First payment when it differs from the rest. Null = no down payment.
+  downPayment Int?
+  /// Interest or admin fee added on top. Unused by default — kept so it can be
+  /// switched on later without a migration.
+  feeAmount   Int?
+
+  /// active | paused | completed | cancelled
+  status String @default("active")
+
+  // ── Series lineage ──
+  /// Stable id shared by every split of the same original series, so "all occurrences"
+  /// and history can still find the siblings after a "this and future" edit.
+  seriesId     String
+  /// The plan this one was split from, if any.
+  parentPlanId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  area      Area?     @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  parentPlan Plan?  @relation("PlanSplit", fields: [parentPlanId], references: [id], onDelete: SetNull)
+  splits     Plan[] @relation("PlanSplit")
+
+  occurrences  Occurrence[]
+  transactions Transaction[]
+
+  @@index([workspaceId, kind, status])
+  @@index([seriesId])
+}
+
+/// One dated slot produced by a plan. Lives in "due" until confirmed, at which
+/// point it spawns a Transaction and the money moves.
+model Occurrence {
+  id          String @id @default(cuid())
+  workspaceId String
+  planId      String
+  /// 1-based position within the plan. Installment 3 of 12 has seq = 3.
+  seq         Int
+
+  /// Effective due date "YYYY-MM-DD" (already reflects any per-occurrence override).
+  dueDate       String
+  /// Effective amount in minor units for this slot.
+  plannedAmount Int
+
+  /// due | paid | skipped
+  status String @default("due")
+
+  // ── Per-occurrence overrides ──
+  /// True once this occurrence was edited with "only this" — it then keeps its own
+  /// values and is no longer rewritten when the series changes.
+  isException Boolean @default(false)
+  overrideAmount     Int?
+  overrideAccountId  String?
+  overrideAreaId     String?
+  overrideCategoryId String?
+  overridePayee      String?
+  overrideNote       String?
+
+  transactionId String?   @unique
+  paidAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan        Plan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  account  Account?  @relation(fields: [overrideAccountId], references: [id], onDelete: SetNull)
+  area     Area?     @relation(fields: [overrideAreaId], references: [id], onDelete: SetNull)
+  category Category? @relation(fields: [overrideCategoryId], references: [id], onDelete: SetNull)
+
+  @@unique([planId, seq])
+  @@index([workspaceId, status, dueDate])
+  @@index([planId, dueDate])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Budgets, debts, templates, attachments, FX
+// ─────────────────────────────────────────────────────────────
+
+model Budget {
+  id          String @id @default(cuid())
+  workspaceId String
+  /// category | area | total
+  scope       String
+  categoryId  String?
+  areaId      String?
+  amount      Int
+  currency    String  @default("JOD")
+  /// monthly | yearly
+  period      String  @default("monthly")
+  /// Optional first month this budget applies to, "YYYY-MM".
+  startMonth  String?
+  /// Carry an unspent remainder into the next period.
+  rollover    Boolean @default(false)
+  archived    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  area      Area?     @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, archived])
+}
+
+model Person {
+  id          String  @id @default(cuid())
+  workspaceId String
+  name        String
+  phone       String?
+  note        String?
+  archived    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entries   DebtEntry[]
+
+  @@index([workspaceId, archived])
+}
+
+model DebtEntry {
+  id          String @id @default(cuid())
+  workspaceId String
+  personId    String
+  /// lent | borrowed — money you gave out, or money you took.
+  direction   String
+  amount      Int
+  currency    String @default("JOD")
+  date        String
+  note        String?
+  /// How much of `amount` has been repaid so far, in minor units.
+  settledAmount Int @default(0)
+  /// Set when the debt was created from, or settled by, a real transaction.
+  transactionId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  person      Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, personId])
+}
+
+/// One-tap saved entry for things recorded constantly (fuel, coffee, groceries).
+model Template {
+  id          String  @id @default(cuid())
+  workspaceId String
+  title       String
+  titleAr     String?
+  txType      String  @default("expense")
+  amount      Int?
+  currency    String  @default("JOD")
+  accountId   String?
+  areaId      String?
+  categoryId  String?
+  note        String?
+  icon        String  @default("zap")
+  sortOrder   Int     @default(0)
+  /// Bumped on each use so the quick-add screen can offer the most-used first.
+  useCount    Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  area      Area?     @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+model Attachment {
+  id            String @id @default(cuid())
+  workspaceId   String
+  transactionId String
+  fileName      String
+  mimeType      String
+  size          Int
+  /// Path or object key where the file lives.
+  storageKey    String
+
+  createdAt DateTime @default(now())
+
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+}
+
+/// Manually entered rates — no external service, no API key, no surprise bills.
+model ExchangeRate {
+  id          String @id @default(cuid())
+  workspaceId String
+  fromCurrency String
+  toCurrency   String
+  /// 1 fromCurrency = `rate` toCurrency.
+  rate         Float
+  /// Effective from this date, "YYYY-MM-DD". The newest rate on or before a
+  /// transaction's date is the one that applies.
+  date         String
+
+  createdAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, fromCurrency, toCurrency, date])
+}

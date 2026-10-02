@@ -1,21 +1,240 @@
+/* Must precede the Tailwind directives — CSS requires @import to come first. */
+@import "react-day-picker/style.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Dark by default. A money app gets opened at night, in bed, one-handed —
+ * a white screen at that moment is hostile.
+ */
+/*
+ * Colours are stored as space-separated RGB CHANNELS, not hex, so Tailwind can
+ * compose them with an alpha modifier: `bg-surface/95`, `ring-accent/25`.
+ * A hex value in a CSS variable can't do that — `rgb(#6c7fff / 25%)` is invalid.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: 15 17 23;
+  --surface: 26 29 39;
+  --surface-2: 34 37 58;
+  --border: 46 49 80;
+  --text: 232 234 246;
+  --text-muted: 139 144 184;
+
+  --accent: 108 127 255;
+  --accent-soft: 26 31 58;
+  --income: 76 175 125;
+  --income-soft: 22 40 31;
+  --expense: 224 92 92;
+  --expense-soft: 42 23 23;
+  --warning: 240 165 0;
+  --warning-soft: 43 33 9;
+
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root[data-theme="light"] {
+  --bg: 245 246 250;
+  --surface: 255 255 255;
+  --surface-2: 238 240 247;
+  --border: 223 227 239;
+  --text: 23 26 38;
+  --text-muted: 107 113 146;
+
+  --accent: 74 92 240;
+  --accent-soft: 232 235 255;
+  --income: 31 138 86;
+  --income-soft: 227 246 236;
+  --expense: 204 61 61;
+  --expense-soft: 253 234 234;
+  --warning: 181 117 0;
+  --warning-soft: 253 243 221;
+
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    /* Stops iOS zooming the page when a number input is focused. */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /*
+   * Everything is sized in rem, so nudging the root size scales the whole
+   * interface — text, padding and gaps together. A phone held 30cm away and a
+   * monitor 60cm away need different sizes for the same apparent size.
+   */
+  @media (min-width: 1024px) {
+    html {
+      font-size: 17.5px;
+    }
+  }
+
+  @media (min-width: 1536px) {
+    html {
+      font-size: 19px;
+    }
+  }
+
+  body {
+    background: rgb(var(--bg));
+    color: rgb(var(--text));
+    font-family: var(--font-sans), system-ui, sans-serif;
+    /* Room for the bottom nav plus the iPhone home indicator. */
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+    overscroll-behavior-y: none;
+  }
+
+  /* From lg up the bottom bar is replaced by the sidebar, so the gap goes. */
+  @media (min-width: 1024px) {
+    body {
+      padding-bottom: 0;
+    }
+  }
+
+  html[dir="rtl"] body {
+    font-family: var(--font-arabic), var(--font-sans), sans-serif;
+  }
+
+  /* Tabular figures everywhere money appears, so columns line up. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-line bg-surface2 px-3 py-2.5 text-ink
+           outline-none transition placeholder:text-muted
+           focus:border-accent focus:ring-2 focus:ring-accent/25;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           font-medium transition active:scale-[0.98] disabled:pointer-events-none
+           disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-accent text-white;
+  }
+
+  .btn-ghost {
+    @apply btn border border-line bg-surface2 text-ink;
+  }
+
+  .chip {
+    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line
+           bg-surface2 px-3 py-1.5 text-sm text-ink transition active:scale-[0.97];
+  }
+
+  .chip-active {
+    @apply border-accent bg-accent-soft text-ink;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted;
+  }
+}
+
+/* react-day-picker, themed to match the app rather than its own defaults. */
+.rdp-root {
+  --rdp-accent-color: rgb(var(--accent));
+  --rdp-accent-background-color: rgb(var(--accent-soft));
+  --rdp-today-color: rgb(var(--warning));
+  --rdp-day-height: 2.6rem;
+  --rdp-day-width: 2.6rem;
+  --rdp-outside-opacity: 0.35;
+  --rdp-disabled-opacity: 0.25;
+  --rdp-weekday-opacity: 0.65;
+  --rdp-nav-height: 2.5rem;
+
+  margin: 0 auto;
+  color: rgb(var(--text));
+  font-size: 0.95rem;
+}
+
+.rdp-root .rdp-month_caption {
+  font-weight: 600;
+}
+
+.rdp-root .rdp-weekday {
+  color: rgb(var(--text-muted));
+  font-weight: 500;
+}
+
+.rdp-root .rdp-button_next,
+.rdp-root .rdp-button_previous {
+  color: rgb(var(--text));
+  border-radius: 0.75rem;
+}
+
+.rdp-root .rdp-button_next:hover,
+.rdp-root .rdp-button_previous:hover {
+  background: rgb(var(--surface-2));
+}
+
+.rdp-root .rdp-day_button {
+  border-radius: 0.75rem;
+  transition: background 120ms ease;
+}
+
+.rdp-root .rdp-day_button:hover {
+  background: rgb(var(--surface-2));
+}
+
+.rdp-root .rdp-selected .rdp-day_button {
+  background: rgb(var(--accent));
+  border-color: rgb(var(--accent));
+  color: #fff;
+  font-weight: 600;
+}
+
+.rdp-root .rdp-today:not(.rdp-selected) .rdp-day_button {
+  font-weight: 700;
+}
+
+.rdp-root .rdp-dropdown,
+.rdp-root select {
+  background: rgb(var(--surface-2));
+  color: rgb(var(--text));
+  border: 1px solid rgb(var(--border));
+  border-radius: 0.6rem;
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /*
+   * Direction-independent horizontal flip. Icons that encode direction
+   * (chevrons, arrows) must mirror in RTL; logos and glyphs must not.
+   */
+  .flip-rtl {
+    transform: scaleX(1);
+  }
+
+  html[dir="rtl"] .flip-rtl {
+    transform: scaleX(-1);
+  }
 }

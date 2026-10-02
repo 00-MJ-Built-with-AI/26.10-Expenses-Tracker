@@ -39,3 +39,25 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# local SQLite database — your actual financial data, never commit it
+/dev.db
+/dev.db-journal
+/prisma/dev.db
+
+# uploaded receipts
+/uploads
+
+# exports and backups — a full copy of your financial data
+/masareef-export.json
+/masareef-backup-*.json
+*.export.json
+/safety-net.json
+/dev.db.safety
+
+# throwaway databases from `npm run check:migration`
+/mig-check-*.db
+/mig-check.json
+
