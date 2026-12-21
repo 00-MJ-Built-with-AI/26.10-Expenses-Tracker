@@ -172,6 +172,30 @@ function generateMonthly(
   }
 }
 
+/**
+ * Roughly how many times a year a rule comes round.
+ *
+ * Used to put a monthly and a yearly figure on a set of subscriptions whose
+ * cadences differ — a 60/year domain and a 5/month streaming plan only become
+ * comparable once both are expressed per year. Approximate by design: 52 weeks
+ * rather than 365.25/7, because this answers "what are these costing me", not
+ * "what will clear the account on the 3rd".
+ */
+export function occurrencesPerYear(rule: Pick<RecurrenceRule, "freq" | "interval" | "byMonthDays">): number {
+  const interval = Math.max(1, Math.floor(rule.interval || 1));
+
+  switch (rule.freq) {
+    case "weekly":
+      return 52 / interval;
+    case "yearly":
+      return 1 / interval;
+    case "monthly_days":
+      return 12 * Math.max(1, rule.byMonthDays?.length ?? 1);
+    default:
+      return 12 / interval;
+  }
+}
+
 /** The next date the rule produces strictly after `after`. */
 export function nextOccurrenceAfter(
   rule: RecurrenceRule,

@@ -43,6 +43,7 @@ export function ConfirmPaymentSheet({
   const estimated = occurrence.plan.amountMode === "variable";
 
   const submit = () => {
+    if (pending) return;
     setError(null);
     if (minor <= 0) {
       setError(t.txn.amountRequired);
@@ -77,7 +78,7 @@ export function ConfirmPaymentSheet({
   };
 
   return (
-    <Sheet open onClose={onClose} title={t.due.confirmPayment}>
+    <Sheet open onClose={onClose} title={t.due.confirmPayment} onConfirm={submit}>
       <div className="flex flex-col gap-4 p-4">
         <div>
           <div className="font-medium">{displayTitle(occurrence.plan, locale)}</div>

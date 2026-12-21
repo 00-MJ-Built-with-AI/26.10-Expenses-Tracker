@@ -4,14 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Pencil, SkipForward, Trash2, Undo2 } from "lucide-react";
 
-import { Sheet } from "@/components/ui/sheet";
-import { DateField } from "@/components/ui/date-field";
 import { EditScopeDialog } from "./edit-scope-dialog";
+import { OccurrenceEditor } from "./occurrence-editor";
 import { ConfirmPaymentSheet } from "@/components/due/confirm-payment-sheet";
-import { deletePlanOccurrence, editPlanOccurrence } from "@/app/actions/plans";
+import { deletePlanOccurrence } from "@/app/actions/plans";
 import { unpayOccurrence, unskipOccurrence } from "@/app/actions/occurrences";
 import { useI18n } from "@/lib/i18n/provider";
-import { parseAmount, toMajor } from "@/lib/money";
+import { isRowClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import type { EditScope } from "@/lib/enums";
 import type { DueOccurrence } from "@/lib/queries";
@@ -23,6 +22,9 @@ export type OccurrenceRow = {
   plannedAmount: number;
   status: string;
   isException: boolean;
+  overrideAccountId: string | null;
+  overrideAreaId: string | null;
+  overrideCategoryId: string | null;
 };
 
 /**
@@ -63,7 +65,11 @@ export function OccurrenceList({
           const skipped = occurrence.status === "skipped";
 
           return (
-            <div key={occurrence.id} className="flex items-center gap-3 px-2 py-2.5">
+            <div
+              key={occurrence.id}
+              onClick={(event) => isRowClick(event) && setEditing(occurrence)}
+              className="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-surface2/60 lg:py-1.5"
+            >
               <span
                 className={cn(
                   "tnum flex size-8 shrink-0 items-center justify-center rounded-full text-xs",
@@ -135,8 +141,7 @@ export function OccurrenceList({
       {editing && (
         <OccurrenceEditor
           key={editing.id}
-          occurrence={editing}
-          currency={plan.currency}
+          occurrence={{ ...editing, plan }}
           showPast={!isFirst(editing)}
           onClose={() => setEditing(null)}
         />
@@ -167,119 +172,6 @@ export function OccurrenceList({
           if (pendingDelete) runDelete(pendingDelete, scope);
           setPendingDelete(null);
         }}
-      />
-    </>
-  );
-}
-
-/**
- * Edit one occurrence's amount, then choose how far the change reaches. The
- * scope question comes AFTER the values are entered — asking first would make
- * the user decide before they know what they're changing.
- */
-function OccurrenceEditor({
-  occurrence,
-  currency,
-  showPast,
-  onClose,
-}: {
-  occurrence: OccurrenceRow;
-  currency: string;
-  showPast: boolean;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [amount, setAmount] = useState(String(toMajor(occurrence.plannedAmount, currency)));
-  const [dueDate, setDueDate] = useState(occurrence.dueDate);
-  const [askScope, setAskScope] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const amountChanged = (parseAmount(amount, currency) ?? 0) !== occurrence.plannedAmount;
-  const dateChanged = dueDate !== occurrence.dueDate;
-
-  const apply = (scope: EditScope) => {
-    const minor = parseAmount(amount, currency) ?? 0;
-    if (minor <= 0) {
-      setError(t.txn.amountRequired);
-      return;
-    }
-
-    startTransition(async () => {
-      const result = await editPlanOccurrence({
-        occurrenceId: occurrence.id,
-        scope,
-        fields: {
-          amount: minor,
-          // Only ever sent with the `this` scope — one date can't sensibly be
-          // stamped across a series, and the server strips it otherwise.
-          ...(dateChanged ? { dueDate } : {}),
-        },
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      router.refresh();
-      onClose();
-    });
-  };
-
-  /**
-   * A date belongs to one entry, so moving it needs no scope question. The
-   * dialog is only worth asking when the amount changed — that's the part that
-   * could reasonably apply to the whole series.
-   */
-  const save = () => {
-    if (amountChanged) {
-      setAskScope(true);
-      return;
-    }
-    apply("this");
-  };
-
-  return (
-    <>
-      <Sheet open={!askScope} onClose={onClose} title={t.common.edit}>
-        <div className="flex flex-col gap-4 p-4">
-          <div>
-            <label className="label" htmlFor="occ-amount">
-              {t.common.amount}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="occ-amount"
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                onFocus={(event) => event.target.select()}
-                className="field tnum text-2xl font-semibold"
-              />
-              <span className="text-sm text-muted">{currency}</span>
-            </div>
-          </div>
-
-          <div>
-            <span className="label">{t.common.date}</span>
-            <DateField value={dueDate} onChange={setDueDate} variant="field" />
-          </div>
-
-          {error && (
-            <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>
-          )}
-
-          <button type="button" disabled={pending} onClick={save} className="btn-primary">
-            {t.common.save}
-          </button>
-        </div>
-      </Sheet>
-
-      <EditScopeDialog
-        open={askScope}
-        showPast={showPast}
-        onClose={() => setAskScope(false)}
-        onChoose={apply}
       />
     </>
   );

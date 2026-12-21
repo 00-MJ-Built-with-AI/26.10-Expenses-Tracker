@@ -2,14 +2,14 @@
 
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/cn";
-import type { ForecastMonth } from "@/lib/reports";
+import type { JourneyMonth } from "@/lib/journey";
 
 export function ForecastCard({
   startingBalance,
-  cycles,
+  months,
 }: {
   startingBalance: number;
-  cycles: ForecastMonth[];
+  months: JourneyMonth[];
 }) {
   const { t, money, month: formatMonth } = useI18n();
 
@@ -30,21 +30,21 @@ export function ForecastCard({
           </span>
         </div>
 
-        {cycles.map((cycle, index) => (
+        {months.map((cycle, index) => (
           <div key={cycle.start} className="flex items-center gap-3">
             <span className="w-24 shrink-0 truncate text-sm text-muted">
               {index === 0 ? t.reports.thisCycle : formatMonth(cycle.start)}
             </span>
 
             <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-xs">
-              {cycle.dueIncome > 0 && (
+              {cycle.in > 0 && (
                 <span className="tnum text-income">
-                  +{money(cycle.dueIncome, { showCurrency: false })}
+                  +{money(cycle.in, { showCurrency: false })}
                 </span>
               )}
-              {cycle.dueExpenses > 0 && (
+              {cycle.out > 0 && (
                 <span className="tnum text-expense">
-                  −{money(cycle.dueExpenses, { showCurrency: false })}
+                  −{money(cycle.out, { showCurrency: false })}
                 </span>
               )}
             </span>
@@ -52,10 +52,10 @@ export function ForecastCard({
             <span
               className={cn(
                 "tnum w-24 shrink-0 text-end text-sm font-medium",
-                cycle.projectedBalance < 0 ? "text-expense" : "text-ink",
+                cycle.closing < 0 ? "text-expense" : "text-ink",
               )}
             >
-              {money(cycle.projectedBalance, { showCurrency: false })}
+              {money(cycle.closing, { showCurrency: false })}
             </span>
           </div>
         ))}

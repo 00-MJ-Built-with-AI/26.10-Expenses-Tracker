@@ -15,16 +15,8 @@ import { NONE } from "@/lib/filters";
  * with no visible explanation of why — the classic "why is my data missing?"
  * bug that isn't a bug.
  */
-export function ActiveFilters({
-  count,
-  totalExpense,
-  totalIncome,
-}: {
-  count: number;
-  totalExpense: number;
-  totalIncome: number;
-}) {
-  const { t, locale, money, date: formatDate } = useI18n();
+export function ActiveFilters() {
+  const { t, locale, date: formatDate } = useI18n();
   const data = usePickerData();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -61,48 +53,31 @@ export function ActiveFilters({
   if (from) chips.push({ key: "from", label: `${t.common.from} ${formatDate(from, "short")}` });
   if (to) chips.push({ key: "to", label: `${t.common.to} ${formatDate(to, "short")}` });
 
+  const q = searchParams.get("q");
+  if (q) chips.push({ key: "q", label: `“${q}”` });
+
   const min = searchParams.get("min");
   const max = searchParams.get("max");
   if (min) chips.push({ key: "min", label: `≥ ${min}` });
   if (max) chips.push({ key: "max", label: `≤ ${max}` });
 
-  const hasTotals = totalExpense > 0 || totalIncome > 0;
+  if (chips.length === 0) return null;
 
-  if (chips.length === 0 && !hasTotals) return null;
-
+  // On a wide screen the filter column already shows what's chosen.
   return (
-    <div className="flex flex-col gap-2">
-      {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              onClick={() => remove(chip.key)}
-              aria-label={`${t.txn.clearOne}: ${chip.label}`}
-              className="chip chip-active gap-1 py-1 text-xs"
-            >
-              <span className="max-w-[10rem] truncate">{chip.label}</span>
-              <X className="size-3.5 opacity-70" />
-            </button>
-          ))}
-        </div>
-      )}
-
-      {hasTotals && (
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1 text-xs text-muted">
-          <span>{t.txn.results(count)}</span>
-          {totalExpense > 0 && (
-            <span>
-              {t.txn.filteredTotal}:{" "}
-              <span className="tnum font-medium text-ink">−{money(totalExpense)}</span>
-            </span>
-          )}
-          {totalIncome > 0 && (
-            <span className="tnum text-income">+{money(totalIncome)}</span>
-          )}
-        </div>
-      )}
+    <div className="flex flex-wrap gap-1.5 lg:hidden">
+      {chips.map((chip) => (
+        <button
+          key={chip.key}
+          type="button"
+          onClick={() => remove(chip.key)}
+          aria-label={`${t.txn.clearOne}: ${chip.label}`}
+          className="chip chip-active gap-1 py-1 text-xs"
+        >
+          <span className="max-w-[10rem] truncate">{chip.label}</span>
+          <X className="size-3.5 opacity-70" />
+        </button>
+      ))}
     </div>
   );
 }

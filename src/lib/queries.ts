@@ -12,18 +12,22 @@ import {
 export type PickerData = Awaited<ReturnType<typeof getPickerData>>;
 
 export async function getPickerData(workspaceId: string) {
-  const [accounts, areas, categories, templates, lastExpense, lastIncome] = await Promise.all([
+  const [accounts, areas, categories, templates, lastExpense, lastIncome, workspace, people] = await Promise.all([
     db.account.findMany({
       where: { workspaceId, archived: false },
       orderBy: { sortOrder: "asc" },
       select: {
-        id: true, name: true, nameAr: true, type: true, currency: true,
+        id: true, name: true, nameAr: true, shortName: true, type: true, currency: true,
         icon: true, color: true, creditLimit: true,
       },
     }),
+    // Alphabetical, not creation order. These are short codes — MJ, HM, JOB,
+    // MA — and a list in the order they happened to be added is a list you have
+    // to read all of. The Areas settings screen still uses `sortOrder`, because
+    // there the order is yours to arrange.
     db.area.findMany({
       where: { workspaceId, archived: false },
-      orderBy: { sortOrder: "asc" },
+      orderBy: [{ name: "asc" }],
       select: { id: true, name: true, nameAr: true, color: true, icon: true },
     }),
     db.category.findMany({
@@ -57,22 +61,33 @@ export async function getPickerData(workspaceId: string) {
       orderBy: { createdAt: "desc" },
       select: { accountId: true, areaId: true, categoryId: true },
     }),
+    db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { defaultAreaId: true } }),
+    db.person.findMany({
+      where: { workspaceId, archived: false },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
   ]);
+
+  // A chosen default beats "same as last time" — but only while that area
+  // still exists and hasn't been archived.
+  const defaultArea = areas.find((area) => area.id === workspace.defaultAreaId)?.id;
 
   return {
     accounts,
     areas,
     categories,
     templates,
+    people,
     defaults: {
       expense: {
         accountId: lastExpense?.accountId ?? accounts[0]?.id ?? null,
-        areaId: lastExpense?.areaId ?? areas[0]?.id ?? null,
+        areaId: defaultArea ?? lastExpense?.areaId ?? areas[0]?.id ?? null,
         categoryId: lastExpense?.categoryId ?? null,
       },
       income: {
         accountId: lastIncome?.accountId ?? accounts[0]?.id ?? null,
-        areaId: lastIncome?.areaId ?? areas[0]?.id ?? null,
+        areaId: defaultArea ?? lastIncome?.areaId ?? areas[0]?.id ?? null,
         categoryId: lastIncome?.categoryId ?? null,
       },
     },
@@ -174,10 +189,10 @@ const TRANSACTION_ROW_SELECT = {
   areaId: true,
   categoryId: true,
   planId: true,
-  account: { select: { name: true, nameAr: true, icon: true, color: true } },
-  toAccount: { select: { name: true, nameAr: true } },
-  category: { select: { name: true, nameAr: true, icon: true, color: true } },
-  area: { select: { name: true, nameAr: true, color: true } },
+  account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+  toAccount: { select: { name: true, nameAr: true, shortName: true } },
+  category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
+  area: { select: { id: true, name: true, nameAr: true, color: true } },
   attachments: { select: { id: true, fileName: true, mimeType: true } },
   // A transaction born from a plan should say so: "Piano", not "Expense".
   plan: {
@@ -252,13 +267,17 @@ export async function getDueOccurrences(workspaceId: string, until: PlainDate, t
     orderBy: { dueDate: "asc" },
     take,
     include: {
+      // Set only when this one entry was moved to another card or area.
+      account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+      area: { select: { id: true, name: true, nameAr: true, color: true } },
+      category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
       plan: {
         select: {
           id: true, title: true, titleAr: true, kind: true, txType: true, currency: true,
           amountMode: true, count: true, downPayment: true,
-          category: { select: { name: true, nameAr: true, icon: true, color: true } },
-          area: { select: { name: true, nameAr: true, color: true } },
-          account: { select: { name: true, nameAr: true, icon: true, color: true } },
+          category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
+          area: { select: { id: true, name: true, nameAr: true, color: true } },
+          account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
         },
       },
     },
@@ -296,12 +315,47 @@ export async function getScheduledInRange(
     max: number | null;
   },
 ) {
-  // These filters describe recorded transactions, not schedules; rather than
-  // guess, show nothing scheduled when they're in play.
-  if (filters.q || filters.min != null || filters.max != null) return [];
   if (filters.type === "transfer" || filters.type === "adjustment") return [];
 
-  const nullable = (value: string | null) => (value === "none" ? null : value);
+  const nullable = (value: string) => (value === "none" ? null : value);
+
+  // One entry can be moved to another card or area without its plan moving, and
+  // then it's the entry's own value that counts.
+  const conditions: object[] = [];
+  if (filters.accountId) {
+    conditions.push({
+      OR: [
+        { overrideAccountId: filters.accountId },
+        { overrideAccountId: null, plan: { accountId: filters.accountId } },
+      ],
+    });
+  }
+  for (const [value, own, field] of [
+    [filters.areaId, "overrideAreaId", "areaId"],
+    [filters.categoryId, "overrideCategoryId", "categoryId"],
+  ] as const) {
+    if (!value) continue;
+    const wanted = nullable(value);
+    const inherited = { [own]: null, plan: { [field]: wanted } };
+    conditions.push(wanted === null ? inherited : { OR: [{ [own]: wanted }, inherited] });
+  }
+  if (filters.q) {
+    const has = { contains: filters.q };
+    conditions.push({
+      OR: [
+        { overridePayee: has },
+        { overrideNote: has },
+        {
+          plan: {
+            OR: [
+              { title: has }, { titleAr: has }, { payee: has }, { note: has },
+              { category: { OR: [{ name: has }, { nameAr: has }] } },
+            ],
+          },
+        },
+      ],
+    });
+  }
 
   // Only reached when no period is chosen; a chosen `to` caps everything below.
   const openEndedCeiling = endOfYearPlusQuarter();
@@ -310,6 +364,15 @@ export async function getScheduledInRange(
     where: {
       workspaceId,
       status: "due",
+      AND: conditions,
+      ...(filters.min != null || filters.max != null
+        ? {
+            plannedAmount: {
+              ...(filters.min != null ? { gte: filters.min } : {}),
+              ...(filters.max != null ? { lte: filters.max } : {}),
+            },
+          }
+        : {}),
       dueDate: {
         ...(filters.from ? { gte: filters.from } : {}),
         // The user's period always wins, whatever kind of plan it came from.
@@ -328,23 +391,24 @@ export async function getScheduledInRange(
       plan: {
         status: "active",
         ...(filters.type ? { txType: filters.type } : {}),
-        ...(filters.areaId ? { areaId: nullable(filters.areaId) } : {}),
-        ...(filters.categoryId ? { categoryId: nullable(filters.categoryId) } : {}),
-        ...(filters.accountId ? { accountId: filters.accountId } : {}),
       },
     },
     orderBy: { dueDate: "asc" },
     // Generous: a long installment legitimately produces dozens of rows, and
     // silently truncating a schedule is worse than a long list.
-    take: 250,
+    take: 1000,
     include: {
+      // Set only when this one entry was moved to another card or area.
+      account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+      area: { select: { id: true, name: true, nameAr: true, color: true } },
+      category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
       plan: {
         select: {
           id: true, title: true, titleAr: true, kind: true, txType: true, currency: true,
           amountMode: true, count: true, downPayment: true,
-          category: { select: { name: true, nameAr: true, icon: true, color: true } },
-          area: { select: { name: true, nameAr: true, color: true } },
-          account: { select: { name: true, nameAr: true, icon: true, color: true } },
+          category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
+          area: { select: { id: true, name: true, nameAr: true, color: true } },
+          account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
         },
       },
     },
@@ -375,4 +439,66 @@ export async function getPreviousPeriodSummary(
 ) {
   const { start } = cycleRange(date, monthStartDay);
   return getPeriodSummary(workspaceId, monthStartDay, addDays(start, -1));
+}
+
+/**
+ * Debts still open, soonest first, with the ones nobody dated at the end.
+ *
+ * Takes the same filters as Activity so a debt can sit in that list beside the
+ * bills. A debt has no category, so filtering by one leaves debts out.
+ */
+export async function getOpenDebts(
+  workspaceId: string,
+  filters: Partial<{
+    from: PlainDate | null;
+    to: PlainDate | null;
+    type: string | null;
+    areaId: string | null;
+    categoryId: string | null;
+    accountId: string | null;
+    q: string | null;
+    min: number | null;
+    max: number | null;
+  }> = {},
+) {
+  if (filters.categoryId && filters.categoryId !== "none") return [];
+  if (filters.type === "transfer" || filters.type === "adjustment") return [];
+
+  const debts = await db.debtEntry.findMany({
+    where: {
+      workspaceId,
+      person: { archived: false },
+      ...(filters.type ? { direction: filters.type === "income" ? "lent" : "borrowed" } : {}),
+      ...(filters.areaId ? { areaId: filters.areaId === "none" ? null : filters.areaId } : {}),
+      ...(filters.accountId ? { accountId: filters.accountId } : {}),
+      ...(filters.q ? { OR: [{ note: { contains: filters.q } }, { person: { name: { contains: filters.q } } }] } : {}),
+      ...(filters.from || filters.to
+        ? { dueDate: { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lte: filters.to } : {}) } }
+        : {}),
+    },
+    select: DEBT_SELECT,
+  });
+
+  return debts
+    .filter((debt) => {
+      const left = debt.amount - debt.settledAmount;
+      return left > 0 && left >= (filters.min ?? 0) && left <= (filters.max ?? Infinity);
+    })
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.date.localeCompare(b.date));
+}
+
+export const DEBT_SELECT = {
+  id: true, personId: true, direction: true, amount: true, settledAmount: true,
+  currency: true, date: true, dueDate: true, settledDate: true, note: true,
+  accountId: true, areaId: true,
+  person: { select: { name: true } },
+  account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+  area: { select: { id: true, name: true, nameAr: true, color: true } },
+} as const;
+
+export type DebtRecord = Awaited<ReturnType<typeof getOpenDebts>>[number];
+
+/** Debts due today or late, for the badge on the menu. */
+export async function getDebtsDueCount(workspaceId: string, on: PlainDate = today()) {
+  return (await getOpenDebts(workspaceId, { to: on })).length;
 }

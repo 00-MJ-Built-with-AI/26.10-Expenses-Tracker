@@ -27,12 +27,21 @@ export type TransactionFilters = {
   max: number | null;
 };
 
+type RawParams = Record<string, string | string[] | undefined>;
+
+/**
+ * Whether paid entries are on screen. Off unless ticked: Activity is first a
+ * list of what's still to pay. Transfers and adjustments are never "due", so
+ * asking for those can only mean the recorded ones.
+ */
+export function showsPaid(params: RawParams, filters: TransactionFilters): boolean {
+  return single(params.paid) === "1" || filters.type === "transfer" || filters.type === "adjustment";
+}
+
 export const EMPTY_FILTERS: TransactionFilters = {
   q: null, from: null, to: null, type: null,
   areaId: null, categoryId: null, accountId: null, min: null, max: null,
 };
-
-type RawParams = Record<string, string | string[] | undefined>;
 
 function single(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -113,6 +122,9 @@ export function buildWhere(workspaceId: string, filters: TransactionFilters) {
         OR: [
           { payee: { contains: filters.q } },
           { note: { contains: filters.q } },
+          // The names a row is actually shown under, when it has no payee.
+          { plan: { OR: [{ title: { contains: filters.q } }, { titleAr: { contains: filters.q } }] } },
+          { category: { OR: [{ name: { contains: filters.q } }, { nameAr: { contains: filters.q } }] } },
         ],
       },
     ];

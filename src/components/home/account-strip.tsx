@@ -4,12 +4,14 @@ import Link from "next/link";
 import { IconBadge } from "@/components/ui/icon";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
+import { cardFigures } from "@/lib/card";
 import { cn } from "@/lib/cn";
 
 type AccountWithBalance = {
   id: string;
   name: string;
   nameAr: string | null;
+  shortName: string | null;
   type: string;
   currency: string;
   icon: string;
@@ -56,14 +58,14 @@ export function AccountStrip({
           once there's room, since horizontal scrolling with a mouse is awkward. */}
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 lg:grid-cols-2">
         {accounts.map((account) => {
-          const isCard = account.type === "card" && account.creditLimit != null;
-          const available = isCard ? account.creditLimit! + account.balance : null;
+          const card = cardFigures(account);
+          const available = card?.left ?? null;
 
           return (
             <Link
               key={account.id}
-              href="/settings/accounts"
-              className="card flex w-40 shrink-0 flex-col gap-2 p-3 transition active:scale-[0.98] hover:border-accent/40 md:w-auto"
+              href={`/accounts/${account.id}`}
+              className="card flex w-40 shrink-0 flex-col gap-1.5 p-3 transition active:scale-[0.98] hover:border-accent/40 md:w-auto"
             >
               <div className="flex items-center gap-2">
                 <IconBadge name={account.icon} color={account.color} size="sm" />
@@ -85,7 +87,7 @@ export function AccountStrip({
                   <span className="tnum">
                     {money(available, { currency: account.currency, showCurrency: false })}
                   </span>{" "}
-                  {t.accounts.availableCredit}
+                  {t.accounts.left}
                 </div>
               )}
             </Link>

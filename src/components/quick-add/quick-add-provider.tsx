@@ -6,6 +6,8 @@ import { QuickAddSheet } from "./quick-add-sheet";
 
 type OpenOptions = {
   type?: "expense" | "income" | "transfer";
+  /** Pre-select where the money comes from. */
+  accountId?: string;
 };
 
 type QuickAddValue = {
@@ -34,13 +36,13 @@ export function usePickerData(): PickerData {
  * to own the sheet's state or re-fetch the pickers.
  */
 export function QuickAddProvider({ data, children }: { data: PickerData; children: ReactNode }) {
-  const [state, setState] = useState<{ open: boolean; type: OpenOptions["type"] }>({
+  const [state, setState] = useState<{ open: boolean } & OpenOptions>({
     open: false,
     type: "expense",
   });
 
   const open = useCallback((options?: OpenOptions) => {
-    setState({ open: true, type: options?.type ?? "expense" });
+    setState({ open: true, type: options?.type ?? "expense", accountId: options?.accountId });
   }, []);
 
   const close = useCallback(() => {
@@ -57,6 +59,7 @@ export function QuickAddProvider({ data, children }: { data: PickerData; childre
         key={state.open ? "open" : "closed"}
         open={state.open}
         initialType={state.type ?? "expense"}
+        initialAccountId={state.accountId}
         onClose={close}
         data={data}
       />

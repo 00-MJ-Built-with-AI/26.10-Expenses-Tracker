@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { requireWrite } from "@/lib/workspace";
+import { tracked } from "@/lib/tracked";
 import { MAX_MINOR } from "@/lib/money";
 import type { ActionResult } from "./transactions";
 
@@ -21,47 +22,51 @@ const templateSchema = z.object({
 });
 
 export async function saveTemplate(id: string | null, raw: unknown): Promise<ActionResult> {
-  const parsed = templateSchema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  }
+  return tracked<ActionResult>(id ? "update" : "create", "Template", async () => {
+    const parsed = templateSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+    }
 
-  const { workspace } = await requireWrite();
-  const input = parsed.data;
-  const data = {
-    title: input.title,
-    titleAr: input.titleAr || null,
-    txType: input.txType,
-    amount: input.amount ?? null,
-    accountId: input.accountId || null,
-    areaId: input.areaId || null,
-    categoryId: input.categoryId || null,
-    note: input.note || null,
-    icon: input.icon,
-    currency: workspace.currency,
-  };
+    const { workspace } = await requireWrite();
+    const input = parsed.data;
+    const data = {
+      title: input.title,
+      titleAr: input.titleAr || null,
+      txType: input.txType,
+      amount: input.amount ?? null,
+      accountId: input.accountId || null,
+      areaId: input.areaId || null,
+      categoryId: input.categoryId || null,
+      note: input.note || null,
+      icon: input.icon,
+      currency: workspace.currency,
+    };
 
-  if (id) {
-    const existing = await db.template.findFirst({ where: { id, workspaceId: workspace.id } });
-    if (!existing) return { ok: false, error: "Not found." };
-    await db.template.update({ where: { id }, data });
-  } else {
-    const count = await db.template.count({ where: { workspaceId: workspace.id } });
-    await db.template.create({ data: { ...data, workspaceId: workspace.id, sortOrder: count } });
-  }
+    if (id) {
+      const existing = await db.template.findFirst({ where: { id, workspaceId: workspace.id } });
+      if (!existing) return { ok: false, error: "Not found." };
+      await db.template.update({ where: { id }, data });
+    } else {
+      const count = await db.template.count({ where: { workspaceId: workspace.id } });
+      await db.template.create({ data: { ...data, workspaceId: workspace.id, sortOrder: count } });
+    }
 
-  revalidatePath("/", "layout");
-  return { ok: true, data: undefined };
+    revalidatePath("/", "layout");
+    return { ok: true, data: undefined };
+  });
 }
 
 export async function removeTemplate(id: string): Promise<ActionResult> {
-  const { workspace } = await requireWrite();
-  const template = await db.template.findFirst({ where: { id, workspaceId: workspace.id } });
-  if (!template) return { ok: false, error: "Not found." };
+  return tracked<ActionResult>("delete", "Template", async () => {
+    const { workspace } = await requireWrite();
+    const template = await db.template.findFirst({ where: { id, workspaceId: workspace.id } });
+    if (!template) return { ok: false, error: "Not found." };
 
-  await db.template.delete({ where: { id } });
-  revalidatePath("/", "layout");
-  return { ok: true, data: undefined };
+    await db.template.delete({ where: { id } });
+    revalidatePath("/", "layout");
+    return { ok: true, data: undefined };
+  });
 }
 
 /**

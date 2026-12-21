@@ -1,14 +1,20 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { Inter, Cairo } from "next/font/google";
 import "./globals.css";
 
 import { BottomNav } from "@/components/shell/bottom-nav";
+import { BackKey } from "@/components/shell/back";
 import { SideNav } from "@/components/shell/side-nav";
+import { UndoBar } from "@/components/history/undo-bar";
 import { QuickAddProvider } from "@/components/quick-add/quick-add-provider";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { dir, getDictionary } from "@/lib/i18n";
-import { getDueNowCount, getPickerData } from "@/lib/queries";
+import { getDebtsDueCount, getDueNowCount, getPickerData } from "@/lib/queries";
 import { getContextOrNull, getLocale } from "@/lib/workspace";
+import { db } from "@/lib/db";
+import { clampNavWidth, NAV_ORDER_COOKIE, NAV_WIDTH_COOKIE, parseNavOrder } from "@/lib/nav";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -50,8 +56,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const [locale, context] = await Promise.all([getLocale(), getContextOrNull()]);
   const t = getDictionary(locale);
 
+  const store = await cookies();
+  const navWidth = clampNavWidth(store.get(NAV_WIDTH_COOKIE)?.value);
+
   const shell = (children: React.ReactNode) => (
-    <html lang={locale} dir={dir(locale)} data-theme="dark">
+    // The browser updates --nav-w while the menu is being dragged, ahead of the
+    // cookie the server reads, so the two may briefly differ on hydration.
+    <html
+      lang={locale}
+      dir={dir(locale)}
+      data-theme="dark"
+      style={{ "--nav-w": `${navWidth}px` } as React.CSSProperties}
+      suppressHydrationWarning
+    >
       <body className={`${inter.variable} ${cairo.variable} antialiased`}>{children}</body>
     </html>
   );
@@ -66,39 +83,65 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     );
   }
 
-  const { workspace } = context;
-  const [pickerData, dueNow] = await Promise.all([
+  const { workspace, userId } = context;
+  const [pickerData, dueNow, debtsDue, latest] = await Promise.all([
     getPickerData(workspace.id),
     getDueNowCount(workspace.id),
+    getDebtsDueCount(workspace.id),
+    // Your own newest change only — someone else's edit isn't yours to undo.
+    db.changeSet.findFirst({
+      where: { workspaceId: workspace.id, userId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, verb: true, title: true },
+    }),
   ]);
 
   const sideNavLabels = {
     appName: t.app.name,
     home: t.nav.home,
+    overview: t.overview.title,
     transactions: t.nav.transactions,
     plans: t.nav.plans,
     reports: t.reports.title,
     debts: t.debts.title,
+    accounts: t.accounts.title,
+    history: t.history.title,
     settings: t.settings.title,
     add: t.common.add,
+    resize: t.settings.resizeMenu,
+    saveBackup: t.settings.saveBackup,
+    undoLast: t.settings.undoLast,
+    reorder: t.settings.reorderHint,
   };
 
   return shell(
     <I18nProvider locale={locale} currency={workspace.currency}>
       <QuickAddProvider data={pickerData}>
         {/*
-          Phone: bottom bar. Desktop: a fixed sidebar, with the content inset by
-          its width. `ps-60` is a logical property, so the inset flips sides in
-          Arabic automatically.
+          Phone: bottom bar. Desktop: a resizable sidebar, with the content
+          inset by its width. `ps-` is a logical property, so the inset flips
+          sides in Arabic automatically. The content uses the whole window —
+          each screen decides how many columns that is worth.
         */}
-        <SideNav labels={sideNavLabels} dueCount={dueNow} />
+        <SideNav
+          labels={sideNavLabels}
+          dueCount={dueNow}
+          debtCount={debtsDue}
+          lastChangeId={latest?.id ?? null}
+          initialOrder={parseNavOrder(store.get(NAV_ORDER_COOKIE)?.value)}
+          initialWidth={navWidth}
+        />
 
-        <div className="lg:ps-60">
-          <div className="mx-auto min-h-screen w-full max-w-lg px-4 pt-4 md:max-w-2xl lg:max-w-6xl lg:px-8 lg:pt-8">
+        <div className="lg:ps-[var(--nav-w)]">
+          <div className="mx-auto min-h-screen w-full max-w-lg px-4 pt-4 md:max-w-3xl lg:max-w-[120rem] lg:px-6 lg:pt-6">
             {children}
           </div>
         </div>
 
+        <UndoBar latest={latest} />
+        <Suspense fallback={null}>
+          <BackKey />
+        </Suspense>
         <BottomNav labels={t.nav} dueCount={dueNow} />
       </QuickAddProvider>
     </I18nProvider>,

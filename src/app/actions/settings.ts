@@ -28,6 +28,8 @@ const workspaceSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   currency: z.string().trim().length(3).optional(),
   monthStartDay: z.number().int().min(1).max(28).optional(),
+  /** Null goes back to "whichever area was used last". */
+  defaultAreaId: z.string().min(1).nullable().optional(),
 });
 
 export async function updateWorkspace(raw: unknown): Promise<ActionResult> {
@@ -35,12 +37,21 @@ export async function updateWorkspace(raw: unknown): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, error: "Invalid input" };
 
   const { workspace } = await requireWrite();
+  if (parsed.data.defaultAreaId) {
+    const area = await db.area.findFirst({
+      where: { id: parsed.data.defaultAreaId, workspaceId: workspace.id },
+      select: { id: true },
+    });
+    if (!area) return { ok: false, error: "Not found." };
+  }
+
   await db.workspace.update({
     where: { id: workspace.id },
     data: {
       ...(parsed.data.name ? { name: parsed.data.name } : {}),
       ...(parsed.data.currency ? { currency: parsed.data.currency.toUpperCase() } : {}),
       ...(parsed.data.monthStartDay ? { monthStartDay: parsed.data.monthStartDay } : {}),
+      ...(parsed.data.defaultAreaId !== undefined ? { defaultAreaId: parsed.data.defaultAreaId } : {}),
     },
   });
 

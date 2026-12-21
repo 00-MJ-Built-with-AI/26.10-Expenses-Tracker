@@ -35,7 +35,7 @@ export function AreaManager({ areas }: { areas: AreaRecord[] }) {
   return (
     <>
       <div className="flex flex-col gap-3">
-        <button type="button" onClick={() => setEditing("new")} className="btn-primary">
+        <button type="button" onClick={() => setEditing("new")} className="btn-primary md:self-start">
           <Plus className="size-4" />
           {t.areas.newArea}
         </button>
@@ -46,13 +46,13 @@ export function AreaManager({ areas }: { areas: AreaRecord[] }) {
           </p>
         )}
 
-        <div className="card divide-y divide-line/60 p-1">
+        <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
           {active.map((area) => (
             <button
               key={area.id}
               type="button"
               onClick={() => setEditing(area)}
-              className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-start transition active:bg-surface2"
+              className="card flex w-full items-center gap-3 px-3 py-2.5 text-start transition hover:border-accent/40"
             >
               <IconBadge name={area.icon} color={area.color} />
               <span className="min-w-0 flex-1 truncate font-medium">{displayName(area, locale)}</span>
@@ -122,6 +122,7 @@ function AreaEditor({ area, onClose }: { area: AreaRecord | null; onClose: () =>
   const [icon, setIcon] = useState(area?.icon ?? "wallet");
 
   const save = () => {
+    if (pending) return;
     setError(null);
     if (!name.trim()) {
       setError(t.validation.required);
@@ -165,6 +166,7 @@ function AreaEditor({ area, onClose }: { area: AreaRecord | null; onClose: () =>
       open
       onClose={onClose}
       title={area ? t.areas.editArea : t.areas.newArea}
+      onConfirm={save}
       action={
         area ? (
           <button

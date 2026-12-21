@@ -79,7 +79,7 @@ export function parseAmount(input: string, code: CurrencyCode): number | null {
   s = s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   // Arabic decimal separator and thousands separator.
   s = s.replace(/٫/g, ".").replace(/٬/g, "");
-  s = s.trim();
+  s = s.replace(/\u200e/g, "").trim();
 
   const negative = /^-/.test(s) || /\(.*\)/.test(s);
   s = s.replace(/[()\-+]/g, "");
@@ -89,7 +89,11 @@ export function parseAmount(input: string, code: CurrencyCode): number | null {
 
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
-  if (lastComma > lastDot) {
+  if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+    // "1,500" — exactly how this app writes fifteen hundred, so it must read
+    // back as that and not as one and a half.
+    s = s.replace(/,/g, "");
+  } else if (lastComma > lastDot) {
     // "1.234,56" — comma is the decimal separator.
     s = s.replace(/\./g, "").replace(",", ".");
   } else {
@@ -109,33 +113,34 @@ type FormatOptions = {
   locale?: string;
   /** Show the currency code/symbol. Default true. */
   showCurrency?: boolean;
-  /** Drop the decimal part when it is all zeros (12.000 → 12). Default false. */
-  compact?: boolean;
   /** Force a leading + on positive values. */
   signed?: boolean;
 };
 
 /**
- * Format minor units for display.
+ * Format minor units for display: 500, 500.5, 500.25 — never 500.000. Only the
+ * decimals that carry information are shown, up to what the currency has.
  *
- * Arabic uses the `-u-nu-latn` extension so figures render as 1,250.500 rather
- * than ١٬٢٥٠٫٥٠٠. Arabic-speaking users overwhelmingly read financial figures in
+ * Arabic uses the `-u-nu-latn` extension so figures render as 1,250.5 rather
+ * than ١٬٢٥٠٫٥. Arabic-speaking users overwhelmingly read financial figures in
  * Latin numerals, and mixing numeral systems in a ledger is hard to scan.
  */
 export function formatMoney(minor: number, code: CurrencyCode, options: FormatOptions = {}): string {
-  const { locale = "en", showCurrency = true, compact = false, signed = false } = options;
+  const { locale = "en", showCurrency = true, signed = false } = options;
   const decimals = decimalsFor(code);
   const value = toMajor(minor, code);
 
-  const fractionDigits = compact && minor % minorPerMajor(code) === 0 ? 0 : decimals;
   const intlLocale = locale === "ar" ? "ar-JO-u-nu-latn" : "en-US";
 
   const formatted = new Intl.NumberFormat(intlLocale, {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
   }).format(Math.abs(value));
 
-  const sign = minor < 0 ? "-" : signed && minor > 0 ? "+" : "";
+  const bare = minor < 0 ? "-" : signed && minor > 0 ? "+" : "";
+  // In right-to-left text a bare sign drifts to the far side of the number
+  // ("500-"). A left-to-right mark in front keeps it where it belongs.
+  const sign = bare && locale === "ar" ? `\u200e${bare}` : bare;
   if (!showCurrency) return `${sign}${formatted}`;
 
   const label = locale === "ar" ? arabicCurrencyLabel(code) : code.toUpperCase();

@@ -1,18 +1,17 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Trash2 } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { DateField } from "@/components/ui/date-field";
-import { OptionPicker, type Option } from "@/components/ui/option-picker";
-import { IconBadge } from "@/components/ui/icon";
+import { EntryPickers } from "@/components/ui/entry-pickers";
+import { HistoryPanel } from "@/components/history/history-panel";
 import { usePickerData } from "@/components/quick-add/quick-add-provider";
 import { AttachmentSection } from "./attachment-section";
 import { deleteTransaction, updateTransaction } from "@/app/actions/transactions";
 import { useI18n } from "@/lib/i18n/provider";
-import { displayName } from "@/lib/display";
 import { parseAmount, toMajor } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import type { TransactionRowData } from "./transaction-row";
@@ -33,13 +32,12 @@ export function TransactionEditor({
   transaction: TransactionRowData;
   onClose: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const data = usePickerData();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [picker, setPicker] = useState<"account" | "toAccount" | "area" | "category" | null>(null);
 
   const [type, setType] = useState<TxType>(transaction.type as TxType);
   const [accountId, setAccountId] = useState(transaction.accountId);
@@ -54,30 +52,10 @@ export function TransactionEditor({
   const currency = account?.currency ?? transaction.currency;
   const [amount, setAmount] = useState(String(toMajor(transaction.amount, transaction.currency)));
 
-  const accountOptions: Option[] = data.accounts.map((a) => ({
-    id: a.id, label: displayName(a, locale), icon: a.icon, color: a.color,
-  }));
-  const areaOptions: Option[] = data.areas.map((a) => ({
-    id: a.id, label: displayName(a, locale), icon: a.icon, color: a.color,
-  }));
-  const categoryOptions: Option[] = useMemo(() => {
-    const wanted = type === "income" ? "income" : "expense";
-    const parents = new Map(data.categories.filter((c) => !c.parentId).map((c) => [c.id, c]));
-    return data.categories
-      .filter((c) => c.kind === wanted || c.kind === "both")
-      .filter((c) => !data.categories.some((child) => child.parentId === c.id))
-      .map((c) => ({
-        id: c.id, label: displayName(c, locale), icon: c.icon, color: c.color,
-        group: c.parentId ? displayName(parents.get(c.parentId), locale) : null,
-      }));
-  }, [data.categories, locale, type]);
-
-  const selectedCategory = data.categories.find((c) => c.id === categoryId) ?? null;
-  const selectedArea = data.areas.find((a) => a.id === areaId) ?? null;
-  const toAccount = data.accounts.find((a) => a.id === toAccountId) ?? null;
   const isTransfer = type === "transfer";
 
   const save = () => {
+    if (pending) return;
     setError(null);
     const minor = parseAmount(amount, currency) ?? 0;
     if (minor <= 0) {
@@ -128,6 +106,8 @@ export function TransactionEditor({
         open={!confirmDelete}
         onClose={onClose}
         title={t.txn.editTransaction}
+        onConfirm={save}
+        className="md:max-w-3xl"
         action={
           <button
             type="button"
@@ -196,49 +176,23 @@ export function TransactionEditor({
                 onFocus={(event) => event.target.select()}
                 className={cn(
                   "field tnum text-2xl font-semibold",
-                  type === "income" ? "text-income" : type === "expense" ? "text-ink" : "text-accent",
+                  type === "income" ? "text-income" : type === "expense" ? "text-expense" : "text-accent",
                 )}
               />
               <span className="text-sm text-muted">{currency}</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Chip
-              label={account ? displayName(account, locale) : t.quickAdd.pickAccount}
-              icon={account?.icon}
-              color={account?.color}
-              onClick={() => setPicker("account")}
-            />
-            {isTransfer && (
-              <Chip
-                label={toAccount ? `→ ${displayName(toAccount, locale)}` : t.txn.toAccount}
-                icon={toAccount?.icon}
-                color={toAccount?.color}
-                onClick={() => setPicker("toAccount")}
-                placeholder={!toAccount}
-              />
-            )}
-            {!isTransfer && (
-              <>
-                <Chip
-                  label={selectedCategory ? displayName(selectedCategory, locale) : t.quickAdd.pickCategory}
-                  icon={selectedCategory?.icon}
-                  color={selectedCategory?.color}
-                  onClick={() => setPicker("category")}
-                  placeholder={!selectedCategory}
-                />
-                <Chip
-                  label={selectedArea ? displayName(selectedArea, locale) : t.quickAdd.pickArea}
-                  icon={selectedArea?.icon}
-                  color={selectedArea?.color}
-                  onClick={() => setPicker("area")}
-                  placeholder={!selectedArea}
-                />
-              </>
-            )}
-          </div>
+          <EntryPickers
+            data={data}
+            kind={type === "income" ? "income" : "expense"}
+            category={isTransfer ? undefined : { value: categoryId, onChange: setCategoryId }}
+            account={{ value: accountId, onChange: (id) => id && setAccountId(id) }}
+            toAccount={isTransfer ? { value: toAccountId, onChange: setToAccountId } : undefined}
+            area={isTransfer ? undefined : { value: areaId, onChange: setAreaId }}
+          />
 
+          <div className="grid gap-4 md:grid-cols-3">
           <div>
             <span className="label">{t.common.date}</span>
             <DateField value={date} onChange={setDate} variant="field" />
@@ -270,10 +224,14 @@ export function TransactionEditor({
             />
           </div>
 
+          </div>
+
           <AttachmentSection
             transactionId={transaction.id}
             attachments={transaction.attachments}
           />
+
+          <HistoryPanel entity="Transaction" rowId={transaction.id} onUndone={onClose} />
 
           {error && (
             <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>
@@ -290,7 +248,12 @@ export function TransactionEditor({
         </div>
       </Sheet>
 
-      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title={t.txn.deleteConfirm}>
+      <Sheet
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={t.txn.deleteConfirm}
+        onConfirm={remove}
+      >
         <div className="flex flex-col gap-4 p-4">
           <p className="text-sm text-muted">{t.txn.deleteConfirmBody}</p>
           <div className="flex gap-2">
@@ -309,60 +272,6 @@ export function TransactionEditor({
         </div>
       </Sheet>
 
-      <OptionPicker
-        open={picker === "account"}
-        onClose={() => setPicker(null)}
-        title={t.common.account}
-        options={accountOptions}
-        selectedId={accountId}
-        onSelect={(id) => id && setAccountId(id)}
-      />
-      <OptionPicker
-        open={picker === "toAccount"}
-        onClose={() => setPicker(null)}
-        title={t.txn.toAccount}
-        options={accountOptions.filter((option) => option.id !== accountId)}
-        selectedId={toAccountId}
-        onSelect={setToAccountId}
-      />
-      <OptionPicker
-        open={picker === "category"}
-        onClose={() => setPicker(null)}
-        title={t.common.category}
-        options={categoryOptions}
-        selectedId={categoryId}
-        onSelect={setCategoryId}
-        allowNone
-        noneLabel={t.common.none}
-      />
-      <OptionPicker
-        open={picker === "area"}
-        onClose={() => setPicker(null)}
-        title={t.common.area}
-        options={areaOptions}
-        selectedId={areaId}
-        onSelect={setAreaId}
-        allowNone
-        noneLabel={t.common.none}
-      />
     </>
-  );
-}
-
-function Chip({
-  label, icon, color, onClick, placeholder,
-}: {
-  label: string; icon?: string | null; color?: string | null;
-  onClick: () => void; placeholder?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("chip", placeholder ? "border-dashed text-muted" : "chip-active")}
-    >
-      {!placeholder && <IconBadge name={icon} color={color} size="sm" className="-ms-2 size-6" />}
-      <span className="max-w-[9rem] truncate">{label}</span>
-    </button>
   );
 }

@@ -85,6 +85,10 @@ export function PlanActions({
         open={confirming === "payoff"}
         onClose={() => setConfirming(null)}
         title={t.installment.payEarly}
+        onConfirm={() => {
+          run(() => payOffPlanEarly(planId));
+          setConfirming(null);
+        }}
       >
         <div className="flex flex-col gap-4 p-4">
           <p className="text-sm text-muted">
@@ -113,6 +117,14 @@ export function PlanActions({
         open={confirming === "delete"}
         onClose={() => setConfirming(null)}
         title={t.plans.deletePlan}
+        onConfirm={() => {
+          startTransition(async () => {
+            await deletePlan(planId);
+            router.push("/plans");
+            router.refresh();
+          });
+          setConfirming(null);
+        }}
       >
         <div className="flex flex-col gap-4 p-4">
           <p className="text-sm text-muted">{t.txn.deleteConfirmBody}</p>

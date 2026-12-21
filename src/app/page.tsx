@@ -3,17 +3,23 @@ import { ChevronLeft } from "lucide-react";
 
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { AccountStrip } from "@/components/home/account-strip";
+import { MonthStrip } from "@/components/overview/month-strip";
+import { Columns } from "@/components/ui/columns";
+import { RunwayCard } from "@/components/home/runway-card";
 import { DueList } from "@/components/due/due-list";
 import { getDictionary } from "@/lib/i18n";
 import { getLocale, getWorkspace } from "@/lib/workspace";
 import {
   getAccountBalances,
   getDueOccurrences,
+  getOpenDebts,
   getPeriodSummary,
   getPreviousPeriodSummary,
   getRecentTransactions,
   horizonForCycles,
 } from "@/lib/queries";
+import { getJourney } from "@/lib/journey";
+import { columnWidths } from "@/lib/layout-prefs";
 import { formatMoney } from "@/lib/money";
 import { formatMonth, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
@@ -22,7 +28,7 @@ export default async function HomePage() {
   const [locale, workspace] = await Promise.all([getLocale(), getWorkspace()]);
   const t = getDictionary(locale);
 
-  const [summary, previous, accounts, due, recent] = await Promise.all([
+  const [summary, previous, accounts, due, debts, recent, journey] = await Promise.all([
     getPeriodSummary(workspace.id, workspace.monthStartDay),
     getPreviousPeriodSummary(workspace.id, workspace.monthStartDay),
     getAccountBalances(workspace.id),
@@ -30,10 +36,18 @@ export default async function HomePage() {
     // several weeks out is still visible rather than vanishing until it's
     // almost late.
     getDueOccurrences(workspace.id, horizonForCycles(workspace.monthStartDay, 3)),
-    getRecentTransactions(workspace.id, 12),
+    getOpenDebts(workspace.id, { to: horizonForCycles(workspace.monthStartDay, 3) }),
+    getRecentTransactions(workspace.id, 18),
+    // Two years out, which is as far as occurrences are materialised.
+    getJourney(workspace.id, workspace.monthStartDay, workspace.horizonMonths),
   ]);
 
   const money = (minor: number) => formatMoney(minor, workspace.currency, { locale });
+
+  // What has to go out, not what's coming in.
+  const owedSoon =
+    due.reduce((sum, item) => sum + (item.plan.txType === "income" ? 0 : item.plannedAmount), 0) +
+    debts.reduce((sum, debt) => sum + (debt.direction === "lent" ? 0 : debt.amount - debt.settledAmount), 0);
 
   const change =
     previous.spent > 0 ? Math.round(((summary.spent - previous.spent) / previous.spent) * 100) : null;
@@ -45,17 +59,18 @@ export default async function HomePage() {
         <span className="text-sm text-muted">{formatMonth(today(), locale)}</span>
       </header>
 
-      {/* One column on a phone; on a wide screen the money summary and accounts
-          sit beside what's due and what just happened, so nothing needs scrolling. */}
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
-        <div className="flex flex-col gap-6">
+      {/* One column on a phone; on a wide screen the summary, what's due and what
+          just happened sit side by side, so nothing needs scrolling. */}
+      <Columns id="home" widths={await columnWidths("home", [1, 1, 1])} defaults={[1, 1, 1]}>
+        <div className="flex flex-col gap-4">
           <Link
             href="/reports"
             className="card block p-4 transition hover:border-accent/40 active:scale-[0.99]"
           >
             <div className="mb-3 flex items-baseline justify-between">
               <span className="text-sm text-muted">{t.home.thisMonth}</span>
-              {change !== null && (
+              {/* Against a nearly empty month the percentage is noise, not news. */}
+              {change !== null && Math.abs(change) < 1000 && (
                 <span className={cn("text-xs", change > 0 ? "text-expense" : "text-income")}>
                   {t.home.vsLastMonth(change)}
                 </span>
@@ -76,28 +91,30 @@ export default async function HomePage() {
             </div>
           </Link>
 
+          <RunwayCard journey={journey} />
+
+          <MonthStrip months={journey.months.slice(0, 6)} />
+
           <AccountStrip accounts={accounts} title={t.home.accounts} totalLabel={t.home.totalBalance} />
         </div>
 
-        <div className="flex flex-col gap-6">
-          {due.length > 0 && (
+          {due.length + debts.length > 0 && (
             <section>
               <SectionHeader
                 title={t.home.dueSoon}
-                href="/plans"
+                href="/transactions"
                 seeAll={t.common.seeAll}
-                meta={money(due.reduce((sum, item) => sum + item.plannedAmount, 0))}
+                meta={money(owedSoon)}
               />
-              <DueList occurrences={due} compact />
+              <DueList occurrences={due} debts={debts} compact />
             </section>
           )}
 
           <section>
-            <SectionHeader title={t.home.recent} href="/transactions" seeAll={t.common.seeAll} />
+            <SectionHeader title={t.home.recent} href="/transactions?paid=1" seeAll={t.common.seeAll} />
             <TransactionList transactions={recent} emptyMessage={t.home.noTransactions} />
           </section>
-        </div>
-      </div>
+      </Columns>
     </main>
   );
 }

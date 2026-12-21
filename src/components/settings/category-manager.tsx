@@ -41,7 +41,7 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
   return (
     <>
       <div className="flex flex-col gap-3">
-        <button type="button" onClick={() => setEditing("new")} className="btn-primary">
+        <button type="button" onClick={() => setEditing("new")} className="btn-primary md:self-start">
           <Plus className="size-4" />
           {t.categories.newCategory}
         </button>
@@ -52,10 +52,11 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
           </p>
         )}
 
+        <div className="gap-3 md:columns-2 2xl:columns-3">
         {parents.map((parent) => {
           const children = childrenOf(parent.id);
           return (
-            <div key={parent.id} className="card p-1">
+            <div key={parent.id} className="card mb-3 break-inside-avoid p-1">
               <Row category={parent} onClick={() => setEditing(parent)} strong />
               {children.length > 0 && (
                 <div className="ms-6 border-s border-line/60 ps-1">
@@ -67,6 +68,7 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
             </div>
           );
         })}
+        </div>
 
         {archived.length > 0 && (
           <>
@@ -177,6 +179,7 @@ function CategoryEditor({
   const parent = categories.find((c) => c.id === parentId) ?? null;
 
   const save = () => {
+    if (pending) return;
     setError(null);
     if (!name.trim()) {
       setError(t.validation.required);
@@ -229,6 +232,7 @@ function CategoryEditor({
         open={!showParentPicker}
         onClose={onClose}
         title={category ? t.categories.editCategory : t.categories.newCategory}
+        onConfirm={save}
         action={
           category ? (
             <button

@@ -12,7 +12,7 @@ type I18nValue = {
   dir: "ltr" | "rtl";
   /** Workspace reporting currency — the default for every money format call. */
   currency: CurrencyCode;
-  money: (minor: number, options?: { currency?: CurrencyCode; showCurrency?: boolean; compact?: boolean; signed?: boolean }) => string;
+  money: (minor: number, options?: { currency?: CurrencyCode; showCurrency?: boolean; signed?: boolean }) => string;
   date: (date: PlainDate, style?: "short" | "medium" | "long") => string;
   month: (date: PlainDate) => string;
 };

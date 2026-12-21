@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { toBaseAmount } from "@/lib/fx";
 import { MAX_MINOR } from "@/lib/money";
 import { requireWrite } from "@/lib/workspace";
+import { tracked } from "@/lib/tracked";
 import type { ActionResult } from "./transactions";
 
 const confirmSchema = z.object({
@@ -31,133 +32,141 @@ function revalidateEverything() {
  * bill you already paid.
  */
 export async function confirmOccurrence(raw: unknown): Promise<ActionResult<{ transactionId: string }>> {
-  const parsed = confirmSchema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  }
-  const input = parsed.data;
-  const { workspace } = await requireWrite();
+  return tracked<ActionResult<{ transactionId: string }>>("pay", "Transaction", async () => {
+    const parsed = confirmSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+    }
+    const input = parsed.data;
+    const { workspace } = await requireWrite();
 
-  const occurrence = await db.occurrence.findFirst({
-    where: { id: input.occurrenceId, workspaceId: workspace.id },
-    include: { plan: true },
-  });
-  if (!occurrence) return { ok: false, error: "Not found." };
-  if (occurrence.status === "paid") return { ok: false, error: "Already paid." };
+    const occurrence = await db.occurrence.findFirst({
+      where: { id: input.occurrenceId, workspaceId: workspace.id },
+      include: { plan: true },
+    });
+    if (!occurrence) return { ok: false, error: "Not found." };
+    if (occurrence.status === "paid") return { ok: false, error: "Already paid." };
 
-  const accountId = input.accountId ?? occurrence.overrideAccountId ?? occurrence.plan.accountId;
-  const account = await db.account.findFirst({
-    where: { id: accountId, workspaceId: workspace.id },
-    select: { currency: true },
-  });
-  if (!account) return { ok: false, error: "Account not found." };
+    const accountId = input.accountId ?? occurrence.overrideAccountId ?? occurrence.plan.accountId;
+    const account = await db.account.findFirst({
+      where: { id: accountId, workspaceId: workspace.id },
+      select: { currency: true },
+    });
+    if (!account) return { ok: false, error: "Account not found." };
 
-  const { baseAmount, fxRate } = await toBaseAmount(
-    workspace.id,
-    input.amount,
-    account.currency,
-    workspace.currency,
-    input.date,
-  );
+    const { baseAmount, fxRate } = await toBaseAmount(
+      workspace.id,
+      input.amount,
+      account.currency,
+      workspace.currency,
+      input.date,
+    );
 
-  const result = await db.$transaction(async (tx) => {
-    const transaction = await tx.transaction.create({
-      data: {
-        workspaceId: workspace.id,
-        type: occurrence.plan.txType,
-        amount: input.amount,
-        currency: account.currency,
-        baseAmount,
-        fxRate,
-        date: input.date,
-        accountId,
-        areaId: occurrence.overrideAreaId ?? occurrence.plan.areaId,
-        categoryId: occurrence.overrideCategoryId ?? occurrence.plan.categoryId,
-        payee: occurrence.overridePayee ?? occurrence.plan.payee,
-        note: input.note ?? occurrence.overrideNote ?? occurrence.plan.note,
-        planId: occurrence.planId,
-      },
-      select: { id: true },
+    const result = await db.$transaction(async (tx) => {
+      const transaction = await tx.transaction.create({
+        data: {
+          workspaceId: workspace.id,
+          type: occurrence.plan.txType,
+          amount: input.amount,
+          currency: account.currency,
+          baseAmount,
+          fxRate,
+          date: input.date,
+          accountId,
+          areaId: occurrence.overrideAreaId ?? occurrence.plan.areaId,
+          categoryId: occurrence.overrideCategoryId ?? occurrence.plan.categoryId,
+          payee: occurrence.overridePayee ?? occurrence.plan.payee,
+          note: input.note ?? occurrence.overrideNote ?? occurrence.plan.note,
+          planId: occurrence.planId,
+        },
+        select: { id: true },
+      });
+
+      await tx.occurrence.update({
+        where: { id: occurrence.id },
+        data: {
+          status: "paid",
+          transactionId: transaction.id,
+          paidAt: new Date(),
+          // Record what was actually paid, so next month's estimate can learn
+          // from it and the plan total stays truthful.
+          plannedAmount: input.amount,
+        },
+      });
+
+      return transaction;
     });
 
-    await tx.occurrence.update({
-      where: { id: occurrence.id },
-      data: {
-        status: "paid",
-        transactionId: transaction.id,
-        paidAt: new Date(),
-        // Record what was actually paid, so next month's estimate can learn
-        // from it and the plan total stays truthful.
-        plannedAmount: input.amount,
-      },
-    });
+    await completePlanIfFinished(occurrence.planId);
 
-    return transaction;
+    revalidateEverything();
+    return { ok: true, data: { transactionId: result.id } };
   });
-
-  await completePlanIfFinished(occurrence.planId);
-
-  revalidateEverything();
-  return { ok: true, data: { transactionId: result.id } };
 }
 
 /** Skip one occurrence — the month you didn't travel, the bill that didn't come. */
 export async function skipOccurrence(occurrenceId: string): Promise<ActionResult> {
-  const { workspace } = await requireWrite();
+  return tracked<ActionResult>("update", "Occurrence", async () => {
+    const { workspace } = await requireWrite();
 
-  const occurrence = await db.occurrence.findFirst({
-    where: { id: occurrenceId, workspaceId: workspace.id },
-    select: { id: true, status: true, planId: true },
+    const occurrence = await db.occurrence.findFirst({
+      where: { id: occurrenceId, workspaceId: workspace.id },
+      select: { id: true, status: true, planId: true },
+    });
+    if (!occurrence) return { ok: false, error: "Not found." };
+    if (occurrence.status === "paid") return { ok: false, error: "Already paid — undo the payment first." };
+
+    await db.occurrence.update({ where: { id: occurrenceId }, data: { status: "skipped" } });
+    await completePlanIfFinished(occurrence.planId);
+
+    revalidateEverything();
+    return { ok: true, data: undefined };
   });
-  if (!occurrence) return { ok: false, error: "Not found." };
-  if (occurrence.status === "paid") return { ok: false, error: "Already paid — undo the payment first." };
-
-  await db.occurrence.update({ where: { id: occurrenceId }, data: { status: "skipped" } });
-  await completePlanIfFinished(occurrence.planId);
-
-  revalidateEverything();
-  return { ok: true, data: undefined };
 }
 
 export async function unskipOccurrence(occurrenceId: string): Promise<ActionResult> {
-  const { workspace } = await requireWrite();
-  const occurrence = await db.occurrence.findFirst({
-    where: { id: occurrenceId, workspaceId: workspace.id, status: "skipped" },
-    select: { id: true, planId: true },
+  return tracked<ActionResult>("update", "Occurrence", async () => {
+    const { workspace } = await requireWrite();
+    const occurrence = await db.occurrence.findFirst({
+      where: { id: occurrenceId, workspaceId: workspace.id, status: "skipped" },
+      select: { id: true, planId: true },
+    });
+    if (!occurrence) return { ok: false, error: "Not found." };
+
+    await db.occurrence.update({ where: { id: occurrenceId }, data: { status: "due" } });
+    await db.plan.update({ where: { id: occurrence.planId }, data: { status: "active" } });
+
+    revalidateEverything();
+    return { ok: true, data: undefined };
   });
-  if (!occurrence) return { ok: false, error: "Not found." };
-
-  await db.occurrence.update({ where: { id: occurrenceId }, data: { status: "due" } });
-  await db.plan.update({ where: { id: occurrence.planId }, data: { status: "active" } });
-
-  revalidateEverything();
-  return { ok: true, data: undefined };
 }
 
 /** Undo a payment: delete the transaction it created and put it back on the due list. */
 export async function unpayOccurrence(occurrenceId: string): Promise<ActionResult> {
-  const { workspace } = await requireWrite();
+  return tracked<ActionResult>("update", "Occurrence", async () => {
+    const { workspace } = await requireWrite();
 
-  const occurrence = await db.occurrence.findFirst({
-    where: { id: occurrenceId, workspaceId: workspace.id },
-    select: { id: true, transactionId: true, planId: true },
-  });
-  if (!occurrence) return { ok: false, error: "Not found." };
-
-  await db.$transaction(async (tx) => {
-    await tx.occurrence.update({
-      where: { id: occurrenceId },
-      data: { status: "due", transactionId: null, paidAt: null },
+    const occurrence = await db.occurrence.findFirst({
+      where: { id: occurrenceId, workspaceId: workspace.id },
+      select: { id: true, transactionId: true, planId: true },
     });
-    if (occurrence.transactionId) {
-      await tx.transaction.delete({ where: { id: occurrence.transactionId } });
-    }
+    if (!occurrence) return { ok: false, error: "Not found." };
+
+    await db.$transaction(async (tx) => {
+      await tx.occurrence.update({
+        where: { id: occurrenceId },
+        data: { status: "due", transactionId: null, paidAt: null },
+      });
+      if (occurrence.transactionId) {
+        await tx.transaction.delete({ where: { id: occurrence.transactionId } });
+      }
+    });
+
+    await db.plan.update({ where: { id: occurrence.planId }, data: { status: "active" } });
+
+    revalidateEverything();
+    return { ok: true, data: undefined };
   });
-
-  await db.plan.update({ where: { id: occurrence.planId }, data: { status: "active" } });
-
-  revalidateEverything();
-  return { ok: true, data: undefined };
 }
 
 /**

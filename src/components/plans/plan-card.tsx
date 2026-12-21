@@ -1,10 +1,14 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
-import { Pause } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Pause } from "lucide-react";
 
-import { IconBadge } from "@/components/ui/icon";
+import { CategoryTag, EntryTags } from "@/components/ui/entry-tags";
+import { setPlanTags } from "@/app/actions/plans";
 import { useI18n } from "@/lib/i18n/provider";
+import { isRowClick } from "@/lib/click";
 import { displayTitle } from "@/lib/display";
 import { planProgress } from "@/lib/installments";
 import { parseDayList, describeRule } from "@/lib/recurrence";
@@ -26,19 +30,47 @@ type PlanCardData = {
   startDate: string;
   endDate: string | null;
   count: number | null;
-  category: { name: string; nameAr: string | null; icon: string; color: string } | null;
-  account: { name: string; nameAr: string | null; icon: string; color: string } | null;
+  downPayment: number | null;
+  category: { id: string; name: string; nameAr: string | null; icon: string; color: string } | null;
+  account: { id: string; name: string; nameAr: string | null; shortName: string | null; icon: string; color: string } | null;
+  area: { id: string; name: string; nameAr: string | null; color: string } | null;
+  txType: string;
   occurrences: Array<{ id: string; status: string; plannedAmount: number; dueDate: string }>;
 };
 
 export function PlanCard({ plan }: { plan: PlanCardData }) {
   const { t, locale, money, date: formatDate } = useI18n();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const tag = (fields: Parameters<typeof setPlanTags>[1]) =>
+    startTransition(async () => {
+      await setPlanTags(plan.id, fields);
+      router.refresh();
+    });
+
   const progress = planProgress(plan.occurrences);
   const isInstallment = plan.kind === "installment";
+  const isDone = plan.status === "completed" || plan.status === "cancelled";
+
+  // The last date money actually moved — what "finished on" means for a plan
+  // that has run its course.
+  const finishedOn = isDone
+    ? (plan.occurrences
+        .filter((o) => o.status === "paid")
+        .map((o) => o.dueDate)
+        .sort()
+        .at(-1) ?? null)
+    : null;
+
+  /*
+   * A down payment is an occurrence of its own, so a 1-month plan with one has
+   * two entries to pay. Counting them against `count` alone read "2 of 1 paid".
+   */
+  const payableCount = plan.count === null ? null : plan.count + (plan.downPayment ? 1 : 0);
 
   const subtitle = isInstallment
-    ? plan.count
-      ? t.plans.paidOf(progress.paidCount, plan.count)
+    ? payableCount
+      ? t.plans.paidOf(progress.paidCount, payableCount)
       : ""
     : describeRule(
         {
@@ -54,23 +86,54 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
       );
 
   return (
-    <Link href={`/plans/${plan.id}`} className="card flex flex-col gap-2 p-3 transition active:scale-[0.99]">
+    <div
+      onClick={(event) => isRowClick(event) && router.push(`/plans/${plan.id}/edit`)}
+      className={cn(
+        "card flex cursor-pointer flex-col gap-1.5 px-3 py-2.5 transition hover:border-accent/40",
+        isDone && "opacity-70 hover:opacity-100",
+        pending && "opacity-60",
+      )}
+    >
       <div className="flex items-center gap-3">
-        <IconBadge
-          name={plan.category?.icon ?? plan.account?.icon}
-          color={plan.category?.color ?? plan.account?.color}
+        <CategoryTag
+          category={plan.category}
+          fallback={plan.account}
+          kind={plan.txType === "income" ? "income" : "expense"}
+          onPick={(categoryId) => tag({ categoryId })}
         />
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate font-medium">{displayTitle(plan, locale)}</span>
+          <div className="flex items-center gap-x-1.5 gap-y-1 flex-wrap">
+            <Link
+              href={`/plans/${plan.id}/edit`}
+              className="min-w-0 max-w-full truncate font-medium hover:text-accent"
+            >
+              {displayTitle(plan, locale)}
+            </Link>
             {plan.status === "paused" && <Pause className="size-3.5 shrink-0 text-warn" />}
+            {plan.status === "completed" && (
+              <CheckCircle2 className="size-3.5 shrink-0 text-income" />
+            )}
+            <EntryTags
+              account={plan.account}
+              area={plan.area}
+              onAccount={(id) => id && tag({ accountId: id })}
+              onArea={(areaId) => tag({ areaId })}
+            />
           </div>
-          <div className="truncate text-xs text-muted">{subtitle}</div>
+          <div className="truncate text-xs text-muted">
+            {subtitle}
+            {!isInstallment && !isDone && progress.nextDueDate && (
+              <>
+                {" · "}
+                {t.plans.nextDue}: {formatDate(progress.nextDueDate, "short")}
+              </>
+            )}
+          </div>
         </div>
 
         <div className="shrink-0 text-end">
-          <div className="tnum font-semibold">
+          <div className={cn("tnum font-semibold", plan.txType === "income" ? "text-income" : "text-expense")}>
             {money(plan.amount, { currency: plan.currency, showCurrency: false })}
           </div>
           {plan.amountMode === "variable" && (
@@ -88,17 +151,21 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
             />
           </div>
           <div className="flex justify-between text-xs text-muted">
-            <span>{t.plans.remaining(money(progress.remainingAmount, { currency: plan.currency }))}</span>
+            <span>
+              {progress.remainingCount === 0
+                ? t.plans.fullyPaid
+                : t.plans.remaining(money(progress.remainingAmount, { currency: plan.currency }))}
+            </span>
             {progress.nextDueDate && <span>{formatDate(progress.nextDueDate, "short")}</span>}
           </div>
         </>
       )}
 
-      {!isInstallment && progress.nextDueDate && (
-        <div className={cn("text-xs text-muted")}>
-          {t.plans.nextDue}: {formatDate(progress.nextDueDate, "medium")}
+      {isDone && finishedOn && (
+        <div className="text-xs text-muted">
+          {t.plans.finishedOn(formatDate(finishedOn, "medium"))}
         </div>
       )}
-    </Link>
+    </div>
   );
 }

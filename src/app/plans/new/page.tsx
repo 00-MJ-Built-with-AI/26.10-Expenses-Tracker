@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { BackLink } from "@/components/shell/back";
 
 import { PlanForm } from "@/components/plans/plan-form";
 import { getDictionary } from "@/lib/i18n";
@@ -15,16 +14,23 @@ export default async function NewPlanPage({
   const t = getDictionary(locale);
   const data = await getPickerData(workspace.id);
 
-  const initialKind = params.kind === "installment" ? "installment" : "recurring";
+  const initialKind =
+    params.kind === "installment"
+      ? "installment"
+      : params.kind === "subscription"
+        ? "subscription"
+        : "recurring";
 
   return (
-    <main className="flex flex-col gap-4 lg:max-w-2xl">
+    <main className="flex flex-col gap-4">
       <header className="flex items-center gap-2">
-        <Link href="/plans" className="rounded-lg p-2 text-muted transition active:bg-surface2">
-          <ChevronLeft className="size-5 flip-rtl" />
-        </Link>
+        <BackLink fallback="/plans" />
         <h1 className="text-lg font-semibold">
-          {initialKind === "installment" ? t.plans.newInstallment : t.plans.newRecurring}
+          {initialKind === "installment"
+            ? t.plans.newInstallment
+            : initialKind === "subscription"
+              ? t.plans.newSubscription
+              : t.plans.newRecurring}
         </h1>
       </header>
 

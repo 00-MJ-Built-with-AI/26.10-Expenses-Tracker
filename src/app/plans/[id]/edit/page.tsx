@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { CalendarClock } from "lucide-react";
+import { BackLink } from "@/components/shell/back";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 
 import { PlanForm } from "@/components/plans/plan-form";
 import { db } from "@/lib/db";
@@ -31,18 +32,17 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
   const data = await getPickerData(workspace.id);
 
   return (
-    <main className="flex flex-col gap-4 lg:max-w-2xl">
+    <main className="flex flex-col gap-4">
       <header className="flex items-center gap-2">
-        <Link
-          href={`/plans/${plan.id}`}
-          className="rounded-lg p-2 text-muted transition active:bg-surface2"
-        >
-          <ChevronLeft className="size-5 flip-rtl" />
-        </Link>
+        <BackLink fallback="/plans" />
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold">{t.plans.editPlan}</h1>
           <p className="truncate text-xs text-muted">{displayTitle(plan, locale)}</p>
         </div>
+        <Link href={`/plans/${plan.id}`} className="btn-ghost ms-auto shrink-0 px-3 py-2 text-sm">
+          <CalendarClock className="size-4" />
+          {t.plans.schedulePage}
+        </Link>
       </header>
 
       <PlanForm
@@ -54,6 +54,8 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
           titleAr: plan.titleAr,
           amount: plan.amount,
           amountMode: plan.amountMode,
+          isSubscription: plan.isSubscription,
+          txType: plan.txType,
           currency: plan.currency,
           accountId: plan.accountId,
           areaId: plan.areaId,

@@ -57,6 +57,9 @@ model Workspace {
   monthStartDay Int @default(1)
   /// How far ahead recurring occurrences are materialised, in months.
   horizonMonths Int @default(24)
+  /// Area pre-selected on every new entry. Null = whichever was used last.
+  /// Not a relation: an area that has since been deleted simply stops matching.
+  defaultAreaId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -75,6 +78,7 @@ model Workspace {
   templates     Template[]
   attachments   Attachment[]
   exchangeRates ExchangeRate[]
+  changes       ChangeSet[]
 }
 
 model Membership {
@@ -134,6 +138,7 @@ model Area {
   occurrences  Occurrence[]
   budgets      Budget[]
   templates    Template[]
+  debts        DebtEntry[]
 
   @@index([workspaceId, archived])
 }
@@ -178,6 +183,8 @@ model Account {
   workspaceId String
   name        String
   nameAr      String?
+  /// What lists and pickers show instead of the full name — "MJ", "Cash".
+  shortName   String?
   /// cash | bank | card | wallet
   type        String @default("bank")
   currency    String @default("JOD")
@@ -208,6 +215,7 @@ model Account {
   plans              Plan[]
   occurrences        Occurrence[]
   templates          Template[]
+  debts              DebtEntry[]
 
   @@index([workspaceId, archived])
 }
@@ -243,6 +251,11 @@ model Transaction {
 
   /// Set when this transaction was created by confirming a plan occurrence.
   planId String?
+  /// Set when this is a repayment of a debt, so deleting or correcting it can
+  /// put the debt right. Deliberately not a relation: DebtEntry already points
+  /// at Transaction, and a loop between two tables has no safe order to be
+  /// restored in. An id whose debt is gone simply matches nothing.
+  debtId String?
 
   createdById String?
   createdAt   DateTime @default(now())
@@ -266,6 +279,7 @@ model Transaction {
   @@index([categoryId])
   @@index([areaId])
   @@index([planId])
+  @@index([debtId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -325,6 +339,15 @@ model Plan {
 
   /// active | paused | completed | cancelled
   status String @default("active")
+
+  /// A recurring plan the user thinks of as a subscription — Netflix, a gym,
+  /// a domain renewal. Behaves exactly like any other recurring bill; the flag
+  /// exists so they can be totalled and reviewed as a group, which is the
+  /// question people actually ask of subscriptions ("what are these costing
+  /// me?"). Deliberately NOT a third `kind`: every code path that materialises
+  /// or reschedules a recurring plan would have had to learn the new value,
+  /// and the first one that didn't would silently stop generating bills.
+  isSubscription Boolean @default(false)
 
   // ── Series lineage ──
   /// Stable id shared by every split of the same original series, so "all occurrences"
@@ -454,12 +477,22 @@ model DebtEntry {
   direction   String
   amount      Int
   currency    String @default("JOD")
+  /// The day the debt was taken on — "YYYY-MM-DD".
   date        String
+  /// The day it is meant to be paid back by, "YYYY-MM-DD". Null = no agreed date.
+  dueDate     String?
+  /// The day the last repayment landed, "YYYY-MM-DD". Set automatically when the
+  /// debt reaches fully repaid, and cleared again if a repayment is undone.
+  settledDate String?
   note        String?
   /// How much of `amount` has been repaid so far, in minor units.
   settledAmount Int @default(0)
   /// Set when the debt was created from, or settled by, a real transaction.
   transactionId String?
+  /// Which account and area this debt belongs to. Labels only — a debt is not a
+  /// movement of money, so neither changes any balance.
+  accountId     String?
+  areaId        String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -467,6 +500,8 @@ model DebtEntry {
   workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   person      Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
   transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  account     Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  area        Area?        @relation(fields: [areaId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, personId])
 }
@@ -535,4 +570,47 @@ model ExchangeRate {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, fromCurrency, toCurrency, date])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Change history
+// ─────────────────────────────────────────────────────────────
+
+/// One thing the user did, with every row it touched. A single action can move
+/// many rows — paying an installment writes a transaction, an occurrence and
+/// sometimes the plan — and undoing it has to move all of them back together.
+model ChangeSet {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  /// create | update | delete | pay | undo
+  verb        String
+  /// The kind of row this was about, e.g. "Transaction".
+  entity      String
+  entityId    String
+  /// Name at the time, so a deleted entry can still be recognised.
+  title       String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items     ChangeItem[]
+
+  @@index([workspaceId, createdAt])
+}
+
+/// One row, before and after. A null `before` means it was created; a null
+/// `after` means it was deleted.
+model ChangeItem {
+  id          String  @id @default(cuid())
+  changeSetId String
+  entity      String
+  rowId       String
+  /// Full row as JSON.
+  before      String?
+  after       String?
+
+  changeSet ChangeSet @relation(fields: [changeSetId], references: [id], onDelete: Cascade)
+
+  @@index([changeSetId])
+  @@index([entity, rowId])
 }

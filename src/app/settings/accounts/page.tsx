@@ -11,7 +11,7 @@ export default async function AccountsPage() {
   const accounts = await getAccountBalances(workspace.id, { includeArchived: true });
 
   return (
-    <main className="flex flex-col gap-4 pb-6 lg:max-w-3xl">
+    <main className="flex flex-col gap-4 pb-6">
       <SettingsHeader title={t.accounts.title} subtitle={t.accounts.subtitle} />
       <AccountManager accounts={accounts} />
     </main>

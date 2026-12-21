@@ -53,6 +53,7 @@ next-env.d.ts
 # exports and backups — a full copy of your financial data
 /masareef-export.json
 /masareef-backup-*.json
+Expenses Backup*.json
 *.export.json
 /safety-net.json
 /dev.db.safety
@@ -61,3 +62,6 @@ next-env.d.ts
 /mig-check-*.db
 /mig-check.json
 
+
+/check-*.db
+/check-*.db-journal

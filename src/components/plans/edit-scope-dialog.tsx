@@ -48,6 +48,16 @@ export function EditScopeDialog({
       open={open}
       onClose={onClose}
       title={mode === "delete" ? t.editScope.deleteTitle : t.editScope.title}
+      // Enter takes the first option — always "this one only", the narrowest
+      // of them. A keystroke should never be what rewrites a whole series.
+      onConfirm={
+        options.length > 0
+          ? () => {
+              onChoose(options[0].scope);
+              onClose();
+            }
+          : undefined
+      }
     >
       <div className="flex flex-col gap-2 p-4">
         <p className="pb-1 text-sm text-muted">{t.editScope.body}</p>

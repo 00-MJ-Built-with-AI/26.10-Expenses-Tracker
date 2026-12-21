@@ -39,6 +39,8 @@ async function main() {
     templates: await db.template.findMany(),
     attachments: await db.attachment.findMany(),
     exchangeRates: await db.exchangeRate.findMany(),
+    changeSets: await db.changeSet.findMany(),
+    changeItems: await db.changeItem.findMany(),
   };
 
   await writeFile(OUTPUT, JSON.stringify(data, null, 2), "utf8");

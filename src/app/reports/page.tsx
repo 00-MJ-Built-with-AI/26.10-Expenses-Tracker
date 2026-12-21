@@ -9,8 +9,10 @@ import {
   getAreaBreakdown,
   getBudgetProgress,
   getCategoryBreakdown,
-  getForecast,
 } from "@/lib/reports";
+import { getJourney } from "@/lib/journey";
+import { columnWidths } from "@/lib/layout-prefs";
+import { Columns } from "@/components/ui/columns";
 import { formatMoney } from "@/lib/money";
 import { cycleRange, isPlainDate, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
@@ -26,12 +28,12 @@ export default async function ReportsPage({
   const anchor = isPlainDate(params.d) ? params.d : today();
   const { start, end } = cycleRange(anchor, workspace.monthStartDay);
 
-  const [summary, categories, areas, budgets, forecast] = await Promise.all([
+  const [summary, categories, areas, budgets, journey] = await Promise.all([
     getPeriodSummary(workspace.id, workspace.monthStartDay, anchor),
     getCategoryBreakdown(workspace.id, start, end),
     getAreaBreakdown(workspace.id, start, end),
     getBudgetProgress(workspace.id, start, end),
-    getForecast(workspace.id, workspace.monthStartDay, 6),
+    getJourney(workspace.id, workspace.monthStartDay, 6),
   ]);
 
   const money = (minor: number) => formatMoney(minor, workspace.currency, { locale });
@@ -53,21 +55,19 @@ export default async function ReportsPage({
         />
       </section>
 
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+      <Columns id="reports" widths={await columnWidths("reports", [1, 1, 1])} defaults={[1, 1, 1]}>
         <div className="flex flex-col gap-6">
           <BudgetManager budgets={budgets} />
-          <ForecastCard startingBalance={forecast.startingBalance} cycles={forecast.cycles} />
+          <ForecastCard startingBalance={journey.balance} months={journey.months} />
         </div>
 
-        <div className="flex flex-col gap-6">
           <BreakdownList
             title={t.reports.byCategory}
             slices={categories.slices}
             total={categories.total}
           />
           <BreakdownList title={t.reports.byArea} slices={areas.slices} total={areas.total} />
-        </div>
-      </div>
+      </Columns>
     </main>
   );
 }

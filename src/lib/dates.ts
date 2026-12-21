@@ -200,11 +200,19 @@ export function formatMonth(date: PlainDate, locale = "en"): string {
   return new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(toDate(date));
 }
 
+/**
+ * `short` drops the year only when it is this year. "Dec 31" twice in one list,
+ * meaning two different years, is worse than a slightly longer label.
+ */
 export function formatDate(date: PlainDate, locale = "en", style: "short" | "medium" | "long" = "medium"): string {
   const intlLocale = locale === "ar" ? "ar-JO-u-nu-latn" : "en-US";
   const options: Intl.DateTimeFormatOptions =
     style === "short"
-      ? { day: "numeric", month: "short" }
+      ? {
+          day: "numeric",
+          month: "short",
+          ...(parts(date).year === parts(today()).year ? {} : { year: "numeric" }),
+        }
       : style === "long"
         ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
         : { day: "numeric", month: "short", year: "numeric" };

@@ -145,6 +145,7 @@ function BudgetEditor({
   ];
 
   const save = () => {
+    if (pending) return;
     setError(null);
     const minor = parseAmount(amount, currency) ?? 0;
     if (minor <= 0) {
@@ -175,6 +176,7 @@ function BudgetEditor({
         open={picker === null}
         onClose={onClose}
         title={budget ? t.reports.editBudget : t.reports.newBudget}
+        onConfirm={save}
         action={
           budget ? (
             <button

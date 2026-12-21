@@ -4,12 +4,19 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Check, Pencil, SlidersHorizontal, Trash2, X } from "lucide-react";
 
-import { IconBadge } from "@/components/ui/icon";
 import { Sheet } from "@/components/ui/sheet";
-import { deleteTransaction, updateTransactionAmount } from "@/app/actions/transactions";
+import { DateField } from "@/components/ui/date-field";
+import { CategoryTag, EntryTags } from "@/components/ui/entry-tags";
+import {
+  deleteTransaction,
+  setTransactionTags,
+  updateTransactionAmount,
+  updateTransactionDate,
+} from "@/app/actions/transactions";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName, displayTitle } from "@/lib/display";
 import { installmentLabel, installmentPosition } from "@/lib/installments";
+import { isRowClick } from "@/lib/click";
 import { parseAmount, toMajor } from "@/lib/money";
 import { cn } from "@/lib/cn";
 
@@ -27,10 +34,10 @@ export type TransactionRowData = {
   categoryId: string | null;
   /** Set when this came from a recurring bill or an installment. */
   planId: string | null;
-  account: { name: string; nameAr: string | null; icon: string; color: string } | null;
-  toAccount: { name: string; nameAr: string | null } | null;
-  category: { name: string; nameAr: string | null; icon: string; color: string } | null;
-  area: { name: string; nameAr: string | null; color: string } | null;
+  account: { id: string; name: string; nameAr: string | null; shortName: string | null; icon: string; color: string } | null;
+  toAccount: { name: string; nameAr: string | null; shortName: string | null } | null;
+  category: { id: string; name: string; nameAr: string | null; icon: string; color: string } | null;
+  area: { id: string; name: string; nameAr: string | null; color: string } | null;
   attachments: Array<{ id: string; fileName: string; mimeType: string }>;
   plan: {
     title: string;
@@ -92,6 +99,12 @@ export function TransactionRow({
     });
   };
 
+  const tag = (fields: { accountId?: string; areaId?: string | null; categoryId?: string | null }) =>
+    startTransition(async () => {
+      await setTransactionTags(transaction.id, fields);
+      router.refresh();
+    });
+
   const remove = () => {
     startTransition(async () => {
       await deleteTransaction(transaction.id);
@@ -116,56 +129,101 @@ export function TransactionRow({
   // Only worth saying when it isn't the day it was paid — otherwise it's noise.
   const paidLate = dueDate && dueDate !== transaction.date;
 
-  const subtitle = isTransfer
-    ? [t.txn.transfer, formatDate(transaction.date, "short")].join(" · ")
-    : [
-        paidLate ? t.txn.paidOn(formatDate(transaction.date, "short")) : formatDate(transaction.date, "short"),
-        paidLate ? t.txn.dueOn(formatDate(dueDate, "short")) : null,
-        transaction.plan?.kind === "installment" && transaction.occurrence
-          ? installmentLabel(
-              installmentPosition(
-                transaction.occurrence.seq,
-                transaction.plan.count,
-                transaction.plan.downPayment,
-              ),
-              t,
-            )
-          : null,
-        transaction.note,
-        displayName(transaction.account, locale),
-        displayName(transaction.area, locale),
-      ]
-        .filter(Boolean)
-        .join(" · ");
+  const moveToDate = (next: string) =>
+    startTransition(async () => {
+      await updateTransactionDate(transaction.id, next);
+      router.refresh();
+    });
+
+  /*
+   * The date is the control. Tapping the date already on screen opens the
+   * calendar there and then — going via the full editor sheet to move a
+   * receipt back a day was three taps for a one-field change.
+   */
+  const dateControl = (
+    <DateField
+      key="date"
+      value={transaction.date}
+      onChange={moveToDate}
+      variant="inline"
+      label={t.common.date}
+    />
+  );
+
+  // "Paid" only earns its place when the payment landed on a different day
+  // from the one it was due, since the due date is then shown beside it.
+  const subtitleParts: React.ReactNode[] = [
+    isTransfer ? t.txn.transfer : paidLate ? t.txn.paidLabel : null,
+    dateControl,
+    paidLate ? t.txn.dueOn(formatDate(dueDate, "short")) : null,
+    transaction.plan?.kind === "installment" && transaction.occurrence
+      ? installmentLabel(
+          installmentPosition(
+            transaction.occurrence.seq,
+            transaction.plan.count,
+            transaction.plan.downPayment,
+          ),
+          t,
+        )
+      : null,
+    isTransfer ? null : transaction.note,
+  ].filter(Boolean);
 
   return (
     <>
-      <div className="flex items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-surface2/60">
-        <button
-          type="button"
-          onClick={() => onSelect?.(transaction.id)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-start"
-        >
-          {isTransfer ? (
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-              <ArrowLeftRight className="size-5 flip-rtl" />
-            </span>
-          ) : transaction.type === "adjustment" ? (
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
-              <SlidersHorizontal className="size-5" />
-            </span>
-          ) : (
-            <IconBadge
-              name={transaction.category?.icon ?? transaction.account?.icon}
-              color={transaction.category?.color ?? transaction.account?.color}
-            />
-          )}
-
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{title}</span>
-            {subtitle && <span className="block truncate text-xs text-muted">{subtitle}</span>}
+      <div
+        onClick={(event) => isRowClick(event) && onSelect?.(transaction.id)}
+        className={cn(
+          "flex items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-surface2/60 lg:py-1.5",
+          onSelect && "cursor-pointer",
+          pending && "opacity-60",
+        )}
+      >
+        {isTransfer ? (
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <ArrowLeftRight className="size-5 flip-rtl" />
           </span>
-        </button>
+        ) : transaction.type === "adjustment" ? (
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
+            <SlidersHorizontal className="size-5" />
+          </span>
+        ) : (
+          <CategoryTag
+            category={transaction.category}
+            fallback={transaction.account}
+            kind={isIncome ? "income" : "expense"}
+            onPick={(categoryId) => tag({ categoryId })}
+          />
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-x-2 gap-y-1 flex-wrap">
+            <button
+              type="button"
+              onClick={() => onSelect?.(transaction.id)}
+              className="min-w-0 max-w-full truncate text-start font-medium hover:text-accent"
+            >
+              {title}
+            </button>
+            {/* A transfer already names both of its accounts. */}
+            {!isTransfer && (
+              <EntryTags
+                account={transaction.account}
+                area={transaction.area}
+                onAccount={(id) => id && tag({ accountId: id })}
+                onArea={(areaId) => tag({ areaId })}
+              />
+            )}
+          </div>
+          <div className="truncate text-xs text-muted">
+            {subtitleParts.map((part, index) => (
+              <span key={index}>
+                {index > 0 && <span className="mx-1 opacity-60">·</span>}
+                {part}
+              </span>
+            ))}
+          </div>
+        </div>
 
         {editing ? (
           <div className="flex shrink-0 items-center gap-1">
@@ -180,7 +238,12 @@ export function TransactionRow({
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") commit();
-                if (event.key === "Escape") setEditing(false);
+                if (event.key === "Escape") {
+                  // Only this field closes, not the screen it's on.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setEditing(false);
+                }
               }}
               aria-label={t.common.amount}
               className={cn(
@@ -200,7 +263,7 @@ export function TransactionRow({
             <span
               className={cn(
                 "tnum shrink-0 font-semibold",
-                isTransfer ? "text-muted" : isIncome ? "text-income" : "text-ink",
+                isTransfer ? "text-muted" : isIncome ? "text-income" : "text-expense",
               )}
             >
               {isTransfer ? "" : isIncome ? "+" : "−"}
@@ -223,6 +286,7 @@ export function TransactionRow({
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title={t.txn.deleteConfirm}
+        onConfirm={remove}
       >
         <div className="flex flex-col gap-4 p-4">
           <p className="text-sm text-muted">{t.txn.deleteConfirmBody}</p>

@@ -8,7 +8,10 @@
 
 import { formatMoney, parseAmount, splitEvenly, toMinor, convert } from "../src/lib/money";
 import { cycleRange, addMonths, monthWithAnchorDay } from "../src/lib/dates";
-import { generateOccurrences, describeRule } from "../src/lib/recurrence";
+import { generateOccurrences, describeRule, occurrencesPerYear } from "../src/lib/recurrence";
+import { walk, type Movement } from "../src/lib/journey";
+import { parseNavOrder } from "../src/lib/nav";
+import { backupFileName } from "../src/lib/backup-name";
 import { computeInstallment, buildSchedule, installmentPosition } from "../src/lib/installments";
 
 let passed = 0;
@@ -33,7 +36,13 @@ check("parse '1,250.500' JOD", parseAmount("1,250.500", "JOD"), 1250500);
 check("parse Arabic digits '٢٥٠٫٥'", parseAmount("٢٥٠٫٥", "JOD"), 250500);
 check("parse '1.234,56' EUR", parseAmount("1.234,56", "EUR"), 123456);
 check("parse junk", parseAmount("abc", "JOD"), null);
-check("format 1250500 JOD", formatMoney(1250500, "JOD"), "1,250.500 JOD");
+check("format 1250500 JOD", formatMoney(1250500, "JOD"), "1,250.5 JOD");
+check("whole amounts carry no zeros", formatMoney(500000, "JOD"), "500 JOD");
+check("1,500 is fifteen hundred", parseAmount("1,500", "JOD"), 1500000);
+check("1,234,567 too", parseAmount("1,234,567", "JOD"), 1234567000);
+check("1,5 is still one and a half", parseAmount("1,5", "JOD"), 1500);
+check("two decimals survive", formatMoney(500250, "JOD"), "500.25 JOD");
+check("all three decimals survive", formatMoney(26105, "JOD"), "26.105 JOD");
 check("format negative USD", formatMoney(-1275, "USD"), "-12.75 USD");
 check("convert 10 JOD → USD @1.41", convert(10000, "JOD", "USD", 1.41), 1410);
 check("split 1000 into 3", splitEvenly(1000, 3), [333, 333, 334]);
@@ -137,6 +146,75 @@ check("with a down payment, seq 2 is month 1", installmentPosition(2, 15, 500_00
 check("with a down payment, seq 16 is month 15", installmentPosition(16, 15, 500_000), { index: 15, of: 15 });
 check("never reports past the end", installmentPosition(17, 15, 500_000), null);
 check("no count means no label", installmentPosition(3, null, null), null);
+
+console.log("\nCadence — the presets a plan offers must mean what they say");
+check("monthly is 12 a year", occurrencesPerYear({ freq: "monthly", interval: 1 }), 12);
+check("every 2 months is 6 a year", occurrencesPerYear({ freq: "monthly", interval: 2 }), 6);
+check("every 3 months is 4 a year", occurrencesPerYear({ freq: "monthly", interval: 3 }), 4);
+check("every 4 months is 3 a year", occurrencesPerYear({ freq: "monthly", interval: 4 }), 3);
+check("every 6 months is twice a year", occurrencesPerYear({ freq: "monthly", interval: 6 }), 2);
+check("yearly is once a year", occurrencesPerYear({ freq: "yearly", interval: 1 }), 1);
+check("every 2 years is half a year", occurrencesPerYear({ freq: "yearly", interval: 2 }), 0.5);
+check("weekly is 52 a year", occurrencesPerYear({ freq: "weekly", interval: 1 }), 52);
+check("fortnightly is 26 a year", occurrencesPerYear({ freq: "weekly", interval: 2 }), 26);
+check(
+  "twice a month is 24 a year",
+  occurrencesPerYear({ freq: "monthly_days", interval: 1, byMonthDays: [1, 15] }),
+  24,
+);
+check("a bad interval falls back to monthly", occurrencesPerYear({ freq: "monthly", interval: 0 }), 12);
+
+// The cadences the plan form offers, checked against what the engine produces
+// over a real year — a preset that claims "4 times a year" must generate four.
+const quarterly = generateOccurrences(
+  { freq: "monthly", interval: 3, startDate: "2026-01-15" },
+  { until: "2026-12-31" },
+);
+check("every 3 months really lands 4 times in a year", quarterly.length, 4);
+check("and on the same day each time", quarterly.join(","), "2026-01-15,2026-04-15,2026-07-15,2026-10-15");
+
+const thrice = generateOccurrences(
+  { freq: "monthly", interval: 4, startDate: "2026-02-01" },
+  { until: "2027-01-31" },
+);
+check("every 4 months really lands 3 times in a year", thrice.length, 3);
+
+console.log("\nJourney — checked against sums done by hand");
+const move = (key: string, due: string, amount: number, kind: "bill" | "debt" = "bill"): Movement => ({
+  key, due, amount, kind, title: key, titleAr: null, account: null, area: null, href: "/",
+});
+const trip = walk({
+  balance: 1000,
+  from: "2026-12-22",
+  until: "2027-03-31",
+  monthSoFar: { in: 300, out: 500 },
+  movements: [
+    move("late", "2026-12-10", -100),
+    move("rent", "2027-01-01", -600),
+    move("salary", "2027-01-01", 200),
+    move("loan", "2027-02-10", -900, "debt"),
+    move("beyond", "2027-04-01", -5000),
+  ],
+});
+check("this month opened with what was there before its entries", trip.months[0].opening, 1200);
+check("a late bill counts today", { date: trip.months[0].events[0].date, since: trip.months[0].events[0].lateSince }, { date: "2026-12-22", since: "2026-12-10" });
+check("January opens with what December left", trip.months[1].opening, 900);
+check("same day: money in is applied before money out", trip.months[1].events.map((e) => e.key), ["salary", "rent"]);
+check("February opens at 500", trip.months[2].opening, 500);
+check("March opens in the red after the loan", trip.months[3].opening, -400);
+check("but not if the loan weren't paid", trip.months[3].openingWithoutDebts, 500);
+check("money runs out the day the loan is due", trip.runsOutOn, "2027-02-10");
+check("lowest point", trip.lowest, { balance: -400, date: "2027-02-10" });
+check("every month opens where the last one closed", trip.months.slice(1).every((m, i) => m.opening === trip.months[i].closing), true);
+check("opening + in - out = closing, every month", trip.months.every((m) => m.opening + m.in - m.out === m.closing), true);
+check("nothing past the end is counted", trip.points.at(-1), { date: "2027-03-31", balance: -400, withoutDebts: 500 });
+check("four months, December to March", trip.months.map((m) => m.start), ["2026-12-01", "2027-01-01", "2027-02-01", "2027-03-01"]);
+const cycle = walk({ balance: 0, from: "2026-12-22", until: "2027-01-24", movements: [], monthStartDay: 25 });
+check("a salary-day month is respected", cycle.months.map((m) => m.start), ["2026-11-25", "2026-12-25"]);
+
+console.log("\nMenu order and backup name");
+check("a new screen lands beside its neighbour", parseNavOrder("home.history.transactions.plans.debts.accounts.reports.settings").slice(0, 3), ["home", "overview", "history"]);
+check("backup name", backupFileName(new Date(2026, 11, 22, 15, 4)), "Expenses Backup - 2026-12-22 Tuesday 15-04.json");
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

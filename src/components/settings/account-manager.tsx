@@ -10,6 +10,7 @@ import { AppearancePicker, PALETTE } from "./appearance-picker";
 import { removeAccount, restoreAccount, saveAccount } from "@/app/actions/taxonomy";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
+import { cardFigures } from "@/lib/card";
 import { CURRENCIES, parseAmount, toMajor } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import type { AccountType } from "@/lib/enums";
@@ -18,6 +19,7 @@ export type AccountRecord = {
   id: string;
   name: string;
   nameAr: string | null;
+  shortName: string | null;
   type: string;
   currency: string;
   color: string;
@@ -44,7 +46,7 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
   return (
     <>
       <div className="flex flex-col gap-3">
-        <button type="button" onClick={() => setEditing("new")} className="btn-primary">
+        <button type="button" onClick={() => setEditing("new")} className="btn-primary md:self-start">
           <Plus className="size-4" />
           {t.accounts.newAccount}
         </button>
@@ -55,17 +57,16 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
           </p>
         )}
 
-        <div className="card divide-y divide-line/60 p-1">
+        <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
           {active.map((account) => {
-            const isCard = account.type === "card" && account.creditLimit != null;
-            const available = isCard ? account.creditLimit! + account.balance : null;
+            const available = cardFigures(account)?.left ?? null;
 
             return (
               <button
                 key={account.id}
                 type="button"
                 onClick={() => setEditing(account)}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-start transition active:bg-surface2"
+                className="card flex w-full items-center gap-3 px-3 py-2.5 text-start transition hover:border-accent/40"
               >
                 <IconBadge name={account.icon} color={account.color} />
                 <span className="min-w-0 flex-1">
@@ -144,7 +145,22 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
   );
 }
 
-function AccountEditor({
+/** "New account", on its own, for the Accounts screen. */
+export function AddAccountButton() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="btn-primary px-3 py-2 text-sm">
+        <Plus className="size-4" />
+        {t.accounts.newAccount}
+      </button>
+      {open && <AccountEditor account={null} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function AccountEditor({
   account,
   onClose,
 }: {
@@ -159,14 +175,19 @@ function AccountEditor({
 
   const [name, setName] = useState(account?.name ?? "");
   const [nameAr, setNameAr] = useState(account?.nameAr ?? "");
+  const [shortName, setShortName] = useState(account?.shortName ?? "");
   const [color, setColor] = useState(account?.color ?? PALETTE[0]);
   const [icon, setIcon] = useState(account?.icon ?? "landmark");
   const [type, setType] = useState<AccountType>((account?.type as AccountType) ?? "bank");
   const [currency, setCurrency] = useState(account?.currency ?? "JOD");
   const [includeInTotals, setIncludeInTotals] = useState(account?.includeInTotals ?? true);
 
+  // A card's starting point is asked as what was OWED, a positive number, and
+  // stored as a negative balance. Asking for a card's "opening balance" invites
+  // typing the limit, which counts the bank's money as yours.
+  const startsAsCard = account?.type === "card";
   const [opening, setOpening] = useState(
-    account ? String(toMajor(account.openingBalance, account.currency)) : "0",
+    account ? String(toMajor(startsAsCard ? 0 - account.openingBalance : account.openingBalance, account.currency)) : "0",
   );
   const [creditLimit, setCreditLimit] = useState(
     account?.creditLimit != null ? String(toMajor(account.creditLimit, account.currency)) : "",
@@ -182,6 +203,7 @@ function AccountEditor({
   ];
 
   const save = () => {
+    if (pending) return;
     setError(null);
     if (!name.trim()) {
       setError(t.validation.required);
@@ -192,11 +214,12 @@ function AccountEditor({
       const result = await saveAccount(account?.id ?? null, {
         name: name.trim(),
         nameAr: nameAr.trim() || null,
+        shortName: shortName.trim() || null,
         color,
         icon,
         type,
         currency,
-        openingBalance: parseAmount(opening, currency) ?? 0,
+        openingBalance: (parseAmount(opening, currency) ?? 0) * (type === "card" ? -1 : 1) || 0,
         creditLimit: type === "card" ? (parseAmount(creditLimit, currency) ?? null) : null,
         statementDay: type === "card" ? statementDay : null,
         dueDay: type === "card" ? dueDay : null,
@@ -232,6 +255,7 @@ function AccountEditor({
       open
       onClose={onClose}
       title={account ? t.accounts.editAccount : t.accounts.newAccount}
+      onConfirm={save}
       action={
         account ? (
           <button
@@ -263,6 +287,20 @@ function AccountEditor({
         </div>
 
         <div>
+          <label className="label" htmlFor="acc-short">
+            {t.accounts.shortName} <span className="normal-case">— {t.common.optional}</span>
+          </label>
+          <input
+            id="acc-short"
+            value={shortName}
+            maxLength={14}
+            onChange={(event) => setShortName(event.target.value)}
+            className="field"
+          />
+          <p className="mt-1 text-xs text-muted">{t.accounts.shortNameHint}</p>
+        </div>
+
+        <div>
           <label className="label" htmlFor="acc-name-ar">
             {t.common.name} (العربية) <span className="normal-case">— {t.common.optional}</span>
           </label>
@@ -282,7 +320,12 @@ function AccountEditor({
               <button
                 key={value}
                 type="button"
-                onClick={() => setType(value)}
+                onClick={() => {
+                  // The two kinds count in opposite directions, so a figure
+                  // typed for one means something else for the other.
+                  if ((value === "card") !== (type === "card")) setOpening("0");
+                  setType(value);
+                }}
                 className={cn(
                   "rounded-lg py-1.5 text-xs font-medium transition",
                   type === value ? "bg-accent text-white" : "text-muted",
@@ -314,7 +357,7 @@ function AccountEditor({
           </div>
           <div>
             <label className="label" htmlFor="acc-opening">
-              {t.accounts.openingBalance}
+              {type === "card" ? t.accounts.owedNow : t.accounts.openingBalance}
             </label>
             <input
               id="acc-opening"
@@ -325,7 +368,9 @@ function AccountEditor({
             />
           </div>
         </div>
-        <p className="-mt-2 text-xs text-muted">{t.accounts.openingBalanceHint}</p>
+        <p className="-mt-2 text-xs text-muted">
+          {type === "card" ? t.accounts.owedNowHint : t.accounts.openingBalanceHint}
+        </p>
 
         {type === "card" && (
           <div className="flex flex-col gap-3 rounded-xl border border-line p-3">

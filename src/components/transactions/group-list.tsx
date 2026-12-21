@@ -42,6 +42,8 @@ export function GroupList({
     const params = new URLSearchParams(searchParams.toString());
     params.delete("view");
     params.delete("by");
+    // The groups add up recorded money, so the entries behind them are paid ones.
+    params.set("paid", "1");
     // `none` is the untagged bucket; accounts always have an id.
     params.set(by, slice.id ?? NONE);
     return `/transactions?${params.toString()}`;

@@ -397,6 +397,7 @@ async function splitSeries(
         downPayment: null,
         feeAmount: (plan.feeAmount as number | null) ?? null,
         status: "active",
+        isSubscription: (plan.isSubscription as boolean) ?? false,
         seriesId: (plan.seriesId as string) ?? plan.id,
         parentPlanId: plan.id,
       },

@@ -37,7 +37,7 @@ export function TemplateManager({ templates }: { templates: TemplateRecord[] }) 
   return (
     <>
       <div className="flex flex-col gap-3">
-        <button type="button" onClick={() => setEditing("new")} className="btn-primary">
+        <button type="button" onClick={() => setEditing("new")} className="btn-primary md:self-start">
           <Plus className="size-4" />
           {t.templates.newTemplate}
         </button>
@@ -48,13 +48,13 @@ export function TemplateManager({ templates }: { templates: TemplateRecord[] }) 
             <p className="mt-1 text-sm text-muted">{t.templates.emptyBody}</p>
           </div>
         ) : (
-          <div className="card divide-y divide-line/60 p-1">
+          <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
             {templates.map((template) => (
               <button
                 key={template.id}
                 type="button"
                 onClick={() => setEditing(template)}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-start transition active:bg-surface2"
+                className="card flex w-full items-center gap-3 px-3 py-2.5 text-start transition hover:border-accent/40"
               >
                 <IconBadge name={template.icon} color="#6c7fff" />
                 <span className="min-w-0 flex-1">
@@ -125,6 +125,7 @@ function TemplateEditor({
   const selectedCategory = data.categories.find((c) => c.id === categoryId) ?? null;
 
   const save = () => {
+    if (pending) return;
     setError(null);
     if (!title.trim()) {
       setError(t.validation.required);
@@ -158,6 +159,7 @@ function TemplateEditor({
         open={picker === null}
         onClose={onClose}
         title={template ? t.templates.editTemplate : t.templates.newTemplate}
+        onConfirm={save}
         action={
           template ? (
             <button

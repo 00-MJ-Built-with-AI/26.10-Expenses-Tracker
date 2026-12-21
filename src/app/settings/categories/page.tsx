@@ -19,7 +19,7 @@ export default async function CategoriesPage() {
   });
 
   return (
-    <main className="flex flex-col gap-4 pb-6 lg:max-w-3xl">
+    <main className="flex flex-col gap-4 pb-6">
       <SettingsHeader title={t.categories.title} subtitle={t.categories.subtitle} />
       <CategoryManager categories={categories} />
     </main>

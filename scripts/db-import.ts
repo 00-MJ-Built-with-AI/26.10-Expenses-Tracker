@@ -128,6 +128,9 @@ async function main() {
   await db.template.createMany({ data: rows("templates") });
   await db.attachment.createMany({ data: rows("attachments") });
   await db.exchangeRate.createMany({ data: rows("exchangeRates") });
+  // Ids are preserved here, unlike an in-app restore, so undo history survives.
+  await db.changeSet.createMany({ data: rows("changeSets") });
+  await db.changeItem.createMany({ data: rows("changeItems") });
 
   // Verify: every table should now hold exactly what the file said.
   const checks: Array<[string, number, number]> = [

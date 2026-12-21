@@ -2,87 +2,113 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { HandCoins, Plus, Trash2, UserPlus } from "lucide-react";
+import { Check, HandCoins, Plus, UserPlus } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
-import { OptionPicker, type Option } from "@/components/ui/option-picker";
-import { removeDebt, removePerson, saveDebt, savePerson, settleDebt } from "@/app/actions/debts";
+import { CardColumns } from "@/components/ui/columns";
+import { CollapsibleSection } from "@/components/ui/collapsible-section";
+import { DateField } from "@/components/ui/date-field";
+import { EntryTags } from "@/components/ui/entry-tags";
+import { DebtEditor, isSettled, outstandingOf, SettleButton, SettleSheet } from "./debt-sheets";
+import { patchDebt, removePerson, savePerson } from "@/app/actions/debts";
 import { useI18n } from "@/lib/i18n/provider";
-import { parseAmount, toMajor } from "@/lib/money";
-import { today } from "@/lib/dates";
+import { isRowClick } from "@/lib/click";
+import { relativeDays, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
-
-export type DebtEntryRecord = {
-  id: string;
-  direction: string;
-  amount: number;
-  settledAmount: number;
-  currency: string;
-  date: string;
-  note: string | null;
-};
+import type { DebtRecord } from "@/lib/queries";
 
 export type PersonRecord = {
   id: string;
   name: string;
   phone: string | null;
   note: string | null;
-  entries: DebtEntryRecord[];
+  entries: DebtRecord[];
 };
 
+/** Sorts after every real date: "no date agreed" can't be next. */
+const NEVER = "9999-12-31";
+const byDueDate = (a: DebtRecord, b: DebtRecord) =>
+  (a.dueDate ?? NEVER).localeCompare(b.dueDate ?? NEVER) || a.date.localeCompare(b.date);
+
+/** When this person next has something to pay or be paid. */
+const nextDue = (person: PersonRecord) =>
+  person.entries.filter((entry) => !isSettled(entry)).sort(byDueDate)[0]?.dueDate ?? NEVER;
+
 /**
- * Debts are grouped by person and netted, because "does Ahmad owe me or do I
- * owe Ahmad" is the question — not a chronological ledger of every loan.
+ * Debts, kept rather than netted.
+ *
+ * Two deliberate choices here:
+ *
+ *  1. The two directions stay apart. "They owe me 50 and I owe them 120" is
+ *     two facts; collapsing it to "net 70" throws away both of them, and those
+ *     are usually two separate arrangements with two separate dates.
+ *  2. A repaid debt doesn't disappear. It moves into a settled list with the
+ *     date it was paid back, because "did I ever pay Ahmad back, and when?" is
+ *     a question you ask months later.
+ *
+ * People are ordered by whose next date comes first, not by name, and anyone
+ * with nothing outstanding drops to a section at the bottom.
  */
-export function DebtManager({ people }: { people: PersonRecord[] }) {
+export function DebtManager({ people, cards }: { people: PersonRecord[]; cards: number }) {
   const { t, money } = useI18n();
   const [addingPerson, setAddingPerson] = useState(false);
   const [addingDebt, setAddingDebt] = useState<string | "any" | null>(null);
-  const [settling, setSettling] = useState<DebtEntryRecord | null>(null);
+  const [editing, setEditing] = useState<DebtRecord | null>(null);
+  const [settling, setSettling] = useState<DebtRecord | null>(null);
 
-  const outstanding = (entry: DebtEntryRecord) => entry.amount - entry.settledAmount;
+  const open = people.flatMap((person) => person.entries.filter((entry) => !isSettled(entry)));
+  const owedToYou = open
+    .filter((entry) => entry.direction === "lent")
+    .reduce((sum, entry) => sum + outstandingOf(entry), 0);
+  const youOwe = open
+    .filter((entry) => entry.direction === "borrowed")
+    .reduce((sum, entry) => sum + outstandingOf(entry), 0);
 
-  const netFor = (person: PersonRecord) =>
-    person.entries.reduce(
-      (sum, entry) => sum + (entry.direction === "lent" ? outstanding(entry) : -outstanding(entry)),
-      0,
-    );
-
-  const totalNet = people.reduce((sum, person) => sum + netFor(person), 0);
   const hasAnyone = people.length > 0;
+
+  const isClear = (person: PersonRecord) => person.entries.every(isSettled);
+  const owing = people
+    .filter((person) => !isClear(person))
+    .sort((a, b) => nextDue(a).localeCompare(nextDue(b)) || a.name.localeCompare(b.name));
+  const clear = people.filter(isClear);
+
+  const card = (person: PersonRecord) => (
+    <PersonCard
+      key={person.id}
+      person={person}
+      onAddDebt={() => setAddingDebt(person.id)}
+      onEdit={setEditing}
+      onSettle={setSettling}
+    />
+  );
 
   return (
     <>
-      <div className="flex flex-col gap-4">
+      <CardColumns
+        id="debts"
+        count={cards}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <h1 className="text-xl font-semibold">{t.debts.title}</h1>
+            <button type="button" onClick={() => setAddingPerson(true)} className="btn-ghost px-3 py-2 text-sm">
+              <UserPlus className="size-4" />
+              {t.debts.newPerson}
+            </button>
+            {hasAnyone && (
+              <button type="button" onClick={() => setAddingDebt("any")} className="btn-primary px-3 py-2 text-sm">
+                <Plus className="size-4" />
+                {t.debts.newEntry}
+              </button>
+            )}
+          </div>
+        }
+      >
         {hasAnyone && (
-          <div className="card flex items-baseline justify-between p-3">
-            <span className="text-sm text-muted">
-              {totalNet >= 0 ? t.debts.netOwedToYou : t.debts.netYouOwe}
-            </span>
-            <span
-              className={cn("tnum text-lg font-semibold", totalNet >= 0 ? "text-income" : "text-expense")}
-            >
-              {money(Math.abs(totalNet))}
-            </span>
+          <div className="grid grid-cols-2 gap-3">
+            <TotalCard label={t.debts.youOweThem} value={money(youOwe)} tone="expense" />
+            <TotalCard label={t.debts.theyOweYou} value={money(owedToYou)} tone="income" />
           </div>
         )}
-
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setAddingPerson(true)} className="btn-ghost flex-1 text-sm">
-            <UserPlus className="size-4" />
-            {t.debts.newPerson}
-          </button>
-          {hasAnyone && (
-            <button
-              type="button"
-              onClick={() => setAddingDebt("any")}
-              className="btn-primary flex-1 text-sm"
-            >
-              <Plus className="size-4" />
-              {t.debts.newEntry}
-            </button>
-          )}
-        </div>
 
         {!hasAnyone && (
           <div className="rounded-2xl border border-dashed border-line px-4 py-10 text-center">
@@ -91,98 +117,303 @@ export function DebtManager({ people }: { people: PersonRecord[] }) {
           </div>
         )}
 
-        {people.map((person) => {
-          const net = netFor(person);
-          const open = person.entries.filter((entry) => outstanding(entry) > 0);
+        <div className="card-columns">{owing.map(card)}</div>
 
-          return (
-            <section key={person.id} className="card p-3">
-              <div className="mb-2 flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate font-medium">{person.name}</span>
-                <span
-                  className={cn(
-                    "tnum shrink-0 font-semibold",
-                    net === 0 ? "text-muted" : net > 0 ? "text-income" : "text-expense",
-                  )}
-                >
-                  {net === 0 ? t.debts.settled : money(Math.abs(net))}
-                </span>
-              </div>
-
-              {open.length === 0 ? (
-                <p className="py-2 text-xs text-muted">{t.debts.settled}</p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {open.map((entry) => (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onClick={() => setSettling(entry)}
-                      className="flex items-center gap-3 rounded-xl bg-surface2 px-3 py-2 text-start"
-                    >
-                      <HandCoins
-                        className={cn(
-                          "size-4 shrink-0",
-                          entry.direction === "lent" ? "text-income" : "text-expense",
-                        )}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">
-                          {entry.direction === "lent" ? t.debts.lent : t.debts.borrowed}
-                          {entry.note ? ` · ${entry.note}` : ""}
-                        </span>
-                        {entry.settledAmount > 0 && (
-                          <span className="block text-[11px] text-muted">
-                            {t.debts.remainingOf(
-                              money(outstanding(entry), { currency: entry.currency, showCurrency: false }),
-                              money(entry.amount, { currency: entry.currency, showCurrency: false }),
-                            )}
-                          </span>
-                        )}
-                      </span>
-                      <span className="tnum shrink-0 text-sm font-medium">
-                        {money(outstanding(entry), { currency: entry.currency, showCurrency: false })}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAddingDebt(person.id)}
-                  className="text-xs text-accent"
-                >
-                  + {t.debts.newEntry}
-                </button>
-                <PersonDeleteButton personId={person.id} />
-              </div>
-            </section>
-          );
-        })}
-      </div>
+        {clear.length > 0 && (
+          <CollapsibleSection title={t.debts.allClear} meta={String(clear.length)}>
+            <div className="card-columns">{clear.map(card)}</div>
+          </CollapsibleSection>
+        )}
+      </CardColumns>
 
       {addingPerson && <PersonEditor onClose={() => setAddingPerson(false)} />}
 
       {addingDebt && (
         <DebtEditor
-          people={people}
-          initialPersonId={addingDebt === "any" ? (people[0]?.id ?? null) : addingDebt}
+          initialPersonId={addingDebt === "any" ? null : addingDebt}
           onClose={() => setAddingDebt(null)}
         />
       )}
 
-      {settling && <SettleSheet entry={settling} onClose={() => setSettling(null)} />}
+      {editing && (
+        <DebtEditor
+          key={editing.id}
+          entry={editing}
+          initialPersonId={editing.personId}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {settling && (
+        <SettleSheet key={settling.id} entry={settling} onClose={() => setSettling(null)} />
+      )}
     </>
   );
 }
 
-function PersonDeleteButton({ personId }: { personId: string }) {
+function TotalCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: "income" | "expense";
+}) {
+  return (
+    <div className="card p-3">
+      <div className="text-xs text-muted">{label}</div>
+      <div
+        className={cn(
+          "tnum text-lg font-semibold",
+          tone === "income" ? "text-income" : "text-expense",
+        )}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function PersonCard({
+  person,
+  onAddDebt,
+  onEdit,
+  onSettle,
+}: {
+  person: PersonRecord;
+  onAddDebt: () => void;
+  onEdit: (entry: DebtRecord) => void;
+  onSettle: (entry: DebtRecord) => void;
+}) {
+  const { t, money } = useI18n();
+
+  const open = person.entries.filter((entry) => !isSettled(entry));
+  const settled = person.entries.filter(isSettled);
+
+  const lent = open.filter((entry) => entry.direction === "lent").sort(byDueDate);
+  const borrowed = open.filter((entry) => entry.direction === "borrowed").sort(byDueDate);
+
+  const sum = (entries: DebtRecord[]) =>
+    entries.reduce((total, entry) => total + outstandingOf(entry), 0);
+
+  return (
+    <section className="card p-3">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate font-medium">{person.name}</span>
+        <span className="flex shrink-0 items-baseline gap-2 text-sm">
+          {lent.length > 0 && (
+            <span className="tnum font-semibold text-income">+{money(sum(lent))}</span>
+          )}
+          {borrowed.length > 0 && (
+            <span className="tnum font-semibold text-expense">−{money(sum(borrowed))}</span>
+          )}
+          {open.length === 0 && <span className="text-muted">{t.debts.nothingOpen}</span>}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        {borrowed.length > 0 && (
+          <DirectionGroup
+            label={t.debts.borrowed}
+            entries={borrowed}
+            onEdit={onEdit}
+            onSettle={onSettle}
+          />
+        )}
+        {lent.length > 0 && (
+          <DirectionGroup
+            label={t.debts.lent}
+            entries={lent}
+            onEdit={onEdit}
+            onSettle={onSettle}
+          />
+        )}
+
+        {settled.length > 0 && (
+          <CollapsibleSection
+            title={t.debts.settled}
+            meta={t.debts.settledCount(settled.length)}
+            defaultOpen={false}
+          >
+            <div className="flex flex-col gap-1">
+              {settled
+                .slice()
+                .sort((a, b) => (b.settledDate ?? b.date).localeCompare(a.settledDate ?? a.date))
+                .map((entry) => (
+                  <DebtRow key={entry.id} entry={entry} onEdit={onEdit} onSettle={onSettle} />
+                ))}
+            </div>
+          </CollapsibleSection>
+        )}
+      </div>
+
+      <div className="mt-2 flex gap-3">
+        <button type="button" onClick={onAddDebt} className="text-xs text-accent">
+          + {t.debts.newEntry}
+        </button>
+        <PersonDeleteButton personId={person.id} name={person.name} />
+      </div>
+    </section>
+  );
+}
+
+function DirectionGroup({
+  label,
+  entries,
+  onEdit,
+  onSettle,
+}: {
+  label: string;
+  entries: DebtRecord[];
+  onEdit: (entry: DebtRecord) => void;
+  onSettle: (entry: DebtRecord) => void;
+}) {
+  return (
+    <div>
+      <div className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+        {label}
+      </div>
+      <div className="flex flex-col gap-1">
+        {entries.map((entry) => (
+          <DebtRow key={entry.id} entry={entry} onEdit={onEdit} onSettle={onSettle} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DebtRow({
+  entry,
+  onEdit,
+  onSettle,
+}: {
+  entry: DebtRecord;
+  onEdit: (entry: DebtRecord) => void;
+  onSettle: (entry: DebtRecord) => void;
+}) {
+  const { t, money, date: formatDate } = useI18n();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const patch = (change: Parameters<typeof patchDebt>[1]) =>
+    startTransition(async () => {
+      await patchDebt(entry.id, change);
+      router.refresh();
+    });
+
+  const outstanding = outstandingOf(entry);
+  const settled = isSettled(entry);
+
+  const offset = entry.dueDate ? relativeDays(entry.dueDate, today()) : null;
+  const overdue = !settled && offset !== null && offset < 0;
+
+  const timing =
+    settled || offset === null
+      ? null
+      : offset < 0
+        ? t.debts.overdueBy(Math.abs(offset))
+        : offset === 0
+          ? t.debts.dueTodayLabel
+          : t.debts.dueInDays(offset);
+
+  const amountShown = settled ? entry.amount : outstanding;
+
+  return (
+    <div
+      onClick={(event) => isRowClick(event) && onEdit(entry)}
+      className={cn(
+        "flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition hover:ring-1 hover:ring-accent/40",
+        settled ? "bg-surface2/50" : overdue ? "bg-expense-soft" : "bg-surface2",
+        pending && "opacity-60",
+      )}
+    >
+      {settled ? (
+        <Check className="size-4 shrink-0 text-income" />
+      ) : (
+        <HandCoins
+          className={cn("size-4 shrink-0", entry.direction === "lent" ? "text-income" : "text-expense")}
+        />
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <button
+            type="button"
+            onClick={() => onEdit(entry)}
+            className={cn("min-w-0 max-w-full truncate text-start hover:text-accent", settled && "text-muted")}
+          >
+            {entry.note || (entry.direction === "lent" ? t.debts.lent : t.debts.borrowed)}
+          </button>
+          <EntryTags
+            account={entry.account}
+            area={entry.area}
+            accountClearable
+            onAccount={(accountId) => patch({ accountId })}
+            onArea={(areaId) => patch({ areaId })}
+            className="[&>button]:bg-surface"
+          />
+        </div>
+
+        <div className="mt-0.5 text-[11px] text-muted">
+          {/* Taken on, then whichever end-date applies: the day it was paid
+              back, or the day it still has to be — which can be moved here. */}
+          {`${t.debts.dateTaken} ${formatDate(entry.date, "medium")} · `}
+          {settled ? (
+            entry.settledDate && `${t.debts.paidBackOn} ${formatDate(entry.settledDate, "medium")}`
+          ) : (
+            <>
+              {entry.dueDate && `${t.debts.dueBack} `}
+              <DateField
+                value={entry.dueDate}
+                onChange={(dueDate) => patch({ dueDate })}
+                variant="inline"
+                label={t.debts.dueBack}
+                placeholder={t.debts.noDueDate}
+              />
+            </>
+          )}
+        </div>
+
+        {!settled && entry.settledAmount > 0 && (
+          <div className="text-[11px] text-muted">
+            {t.debts.remainingOf(
+              money(outstanding, { currency: entry.currency, showCurrency: false }),
+              money(entry.amount, { currency: entry.currency, showCurrency: false }),
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 text-end">
+        <div
+          className={cn(
+            "tnum text-sm font-semibold",
+            settled ? "text-muted line-through" : entry.direction === "lent" ? "text-income" : "text-expense",
+          )}
+        >
+          {money(amountShown, { currency: entry.currency, showCurrency: false })}
+        </div>
+        {timing && <div className={cn("text-[10px]", overdue ? "text-expense" : "text-muted")}>{timing}</div>}
+        {settled && <div className="text-[10px] text-income">{t.debts.paid}</div>}
+      </div>
+
+      {!settled && <SettleButton entry={entry} onSettle={onSettle} />}
+    </div>
+  );
+}
+
+function PersonDeleteButton({ personId, name }: { personId: string; name: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState(false);
+
+  const remove = () =>
+    startTransition(async () => {
+      await removePerson(personId);
+      router.refresh();
+      setConfirming(false);
+    });
 
   return (
     <>
@@ -190,9 +421,15 @@ function PersonDeleteButton({ personId }: { personId: string }) {
         {t.common.delete}
       </button>
 
-      <Sheet open={confirming} onClose={() => setConfirming(false)} title={t.common.delete}>
+      <Sheet
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={t.common.delete}
+        onConfirm={remove}
+      >
         <div className="flex flex-col gap-4 p-4">
           <p className="text-sm text-muted">{t.txn.deleteConfirmBody}</p>
+          <p className="rounded-xl bg-surface2 px-3 py-2.5 text-sm font-medium">{name}</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setConfirming(false)} className="btn-ghost flex-1">
               {t.common.cancel}
@@ -200,13 +437,7 @@ function PersonDeleteButton({ personId }: { personId: string }) {
             <button
               type="button"
               disabled={pending}
-              onClick={() =>
-                startTransition(async () => {
-                  await removePerson(personId);
-                  router.refresh();
-                  setConfirming(false);
-                })
-              }
+              onClick={remove}
               className="btn flex-1 bg-expense text-white"
             >
               {t.common.delete}
@@ -227,6 +458,7 @@ function PersonEditor({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
+    if (pending) return;
     if (!name.trim()) {
       setError(t.validation.required);
       return;
@@ -243,7 +475,7 @@ function PersonEditor({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet open onClose={onClose} title={t.debts.newPerson}>
+    <Sheet open onClose={onClose} title={t.debts.newPerson} onConfirm={save}>
       <div className="flex flex-col gap-4 p-4">
         <div>
           <label className="label" htmlFor="person-name">
@@ -278,244 +510,6 @@ function PersonEditor({ onClose }: { onClose: () => void }) {
           </button>
           <button type="button" onClick={save} disabled={pending} className="btn-primary flex-1">
             {pending ? t.common.saving : t.common.save}
-          </button>
-        </div>
-      </div>
-    </Sheet>
-  );
-}
-
-function DebtEditor({
-  people,
-  initialPersonId,
-  onClose,
-}: {
-  people: PersonRecord[];
-  initialPersonId: string | null;
-  onClose: () => void;
-}) {
-  const { t, currency } = useI18n();
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [showPicker, setShowPicker] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [personId, setPersonId] = useState<string | null>(initialPersonId);
-  const [direction, setDirection] = useState<"lent" | "borrowed">("lent");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(today());
-  const [note, setNote] = useState("");
-
-  const person = people.find((p) => p.id === personId) ?? null;
-  const options: Option[] = people.map((p) => ({ id: p.id, label: p.name }));
-
-  const save = () => {
-    setError(null);
-    const minor = parseAmount(amount, currency) ?? 0;
-    if (!personId) {
-      setError(t.validation.required);
-      return;
-    }
-    if (minor <= 0) {
-      setError(t.txn.amountRequired);
-      return;
-    }
-
-    startTransition(async () => {
-      const result = await saveDebt(null, {
-        personId,
-        direction,
-        amount: minor,
-        date,
-        note: note.trim() || null,
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      router.refresh();
-      onClose();
-    });
-  };
-
-  return (
-    <>
-      <Sheet open={!showPicker} onClose={onClose} title={t.debts.newEntry}>
-        <div className="flex flex-col gap-4 p-4">
-          <button
-            type="button"
-            onClick={() => setShowPicker(true)}
-            className={cn("chip self-start", person ? "chip-active" : "border-dashed text-muted")}
-          >
-            {person?.name ?? t.debts.newPerson}
-          </button>
-
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface2 p-1">
-            {(["lent", "borrowed"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setDirection(value)}
-                className={cn(
-                  "rounded-lg py-2 text-xs font-medium transition",
-                  direction === value
-                    ? value === "lent"
-                      ? "bg-income text-white"
-                      : "bg-expense text-white"
-                    : "text-muted",
-                )}
-              >
-                {value === "lent" ? t.debts.lent : t.debts.borrowed}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            <label className="label" htmlFor="debt-amount">
-              {t.common.amount}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="debt-amount"
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                className="field tnum text-2xl font-semibold"
-                autoFocus
-              />
-              <span className="text-sm text-muted">{currency}</span>
-            </div>
-          </div>
-
-          <div>
-            <label className="label" htmlFor="debt-date">
-              {t.common.date}
-            </label>
-            <input
-              id="debt-date"
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className="field"
-            />
-          </div>
-
-          <div>
-            <label className="label" htmlFor="debt-note">
-              {t.common.note}
-            </label>
-            <input
-              id="debt-note"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              className="field"
-            />
-          </div>
-
-          {error && <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>}
-
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="btn-ghost flex-1">
-              {t.common.cancel}
-            </button>
-            <button type="button" onClick={save} disabled={pending} className="btn-primary flex-1">
-              {pending ? t.common.saving : t.common.save}
-            </button>
-          </div>
-        </div>
-      </Sheet>
-
-      <OptionPicker
-        open={showPicker}
-        onClose={() => setShowPicker(false)}
-        title={t.debts.newPerson}
-        options={options}
-        selectedId={personId}
-        onSelect={setPersonId}
-      />
-    </>
-  );
-}
-
-function SettleSheet({ entry, onClose }: { entry: DebtEntryRecord; onClose: () => void }) {
-  const { t, money } = useI18n();
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const outstanding = entry.amount - entry.settledAmount;
-  const [amount, setAmount] = useState(String(toMajor(outstanding, entry.currency)));
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = () => {
-    setError(null);
-    const minor = parseAmount(amount, entry.currency) ?? 0;
-    if (minor <= 0) {
-      setError(t.txn.amountRequired);
-      return;
-    }
-
-    startTransition(async () => {
-      const result = await settleDebt(entry.id, minor);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      router.refresh();
-      onClose();
-    });
-  };
-
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={t.debts.settle}
-      action={
-        <button
-          type="button"
-          aria-label={t.common.delete}
-          onClick={() =>
-            startTransition(async () => {
-              await removeDebt(entry.id);
-              router.refresh();
-              onClose();
-            })
-          }
-          className="rounded-lg p-2 text-expense transition active:bg-surface2"
-        >
-          <Trash2 className="size-5" />
-        </button>
-      }
-    >
-      <div className="flex flex-col gap-4 p-4">
-        <p className="text-sm text-muted">
-          {t.debts.outstanding}: {money(outstanding, { currency: entry.currency })}
-        </p>
-
-        <div>
-          <label className="label" htmlFor="settle-amount">
-            {t.debts.repayAmount}
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              id="settle-amount"
-              inputMode="decimal"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              onFocus={(event) => event.target.select()}
-              className="field tnum text-2xl font-semibold"
-            />
-            <span className="text-sm text-muted">{entry.currency}</span>
-          </div>
-        </div>
-
-        {error && <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>}
-
-        <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="btn-ghost flex-1">
-            {t.common.cancel}
-          </button>
-          <button type="button" onClick={submit} disabled={pending} className="btn-primary flex-1">
-            {pending ? t.common.saving : t.common.confirm}
           </button>
         </div>
       </div>

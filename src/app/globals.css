@@ -106,11 +106,31 @@
   button {
     -webkit-tap-highlight-color: transparent;
   }
+
+  /*
+   * A grid item refuses to be narrower than its longest unbroken line unless
+   * told otherwise, so one long row would push the whole page wider than a
+   * phone instead of being truncated.
+   */
+  .grid > * {
+    min-width: 0;
+  }
 }
 
 @layer components {
   .card {
     @apply rounded-2xl border border-line bg-surface;
+  }
+
+  /* Follows the control in <CardColumns>; one column until there's room. */
+  .card-columns {
+    @apply grid items-start gap-3;
+  }
+
+  @media (min-width: 1024px) {
+    .card-columns {
+      grid-template-columns: repeat(var(--cards, 3), minmax(0, 1fr));
+    }
   }
 
   .field {
@@ -230,11 +250,9 @@
    * Direction-independent horizontal flip. Icons that encode direction
    * (chevrons, arrows) must mirror in RTL; logos and glyphs must not.
    */
-  .flip-rtl {
-    transform: scaleX(1);
-  }
-
   html[dir="rtl"] .flip-rtl {
-    transform: scaleX(-1);
+    /* `scale`, not `transform`: a transform here would cancel the rotate-180
+       that turns a back chevron into a forward one. */
+    scale: -1 1;
   }
 }

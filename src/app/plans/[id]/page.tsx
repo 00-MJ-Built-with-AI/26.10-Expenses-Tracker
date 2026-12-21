@@ -1,13 +1,15 @@
-import Link from "next/link";
+import { BackLink } from "@/components/shell/back";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 
 import { OccurrenceList } from "@/components/plans/occurrence-list";
 import { PlanActions } from "@/components/plans/plan-actions";
+import { HistoryPanel } from "@/components/history/history-panel";
+import { Columns } from "@/components/ui/columns";
+import { columnWidths } from "@/lib/layout-prefs";
 import { db } from "@/lib/db";
 import { getDictionary } from "@/lib/i18n";
 import { getLocale, getWorkspace } from "@/lib/workspace";
-import { displayTitle } from "@/lib/display";
+import { displayName, displayTitle } from "@/lib/display";
 import { formatMoney } from "@/lib/money";
 import { describeRule, parseDayList } from "@/lib/recurrence";
 import { planProgress } from "@/lib/installments";
@@ -19,14 +21,15 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
   const plan = await db.plan.findFirst({
     where: { id, workspaceId: workspace.id },
     include: {
-      category: { select: { name: true, nameAr: true, icon: true, color: true } },
-      account: { select: { name: true, nameAr: true, icon: true, color: true } },
-      area: { select: { name: true, nameAr: true, color: true } },
+      category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
+      account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+      area: { select: { id: true, name: true, nameAr: true, color: true } },
       occurrences: {
         orderBy: { dueDate: "asc" },
         select: {
           id: true, seq: true, dueDate: true, plannedAmount: true,
           status: true, isException: true,
+          overrideAccountId: true, overrideAreaId: true, overrideCategoryId: true,
         },
       },
     },
@@ -38,9 +41,12 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
   const progress = planProgress(plan.occurrences);
   const money = (minor: number) => formatMoney(minor, plan.currency, { locale });
 
+  // A down payment is a payable entry of its own, so it belongs in the total.
+  const payableCount = plan.count === null ? null : plan.count + (plan.downPayment ? 1 : 0);
+
   const schedule = isInstallment
-    ? plan.count
-      ? t.plans.paidOf(progress.paidCount, plan.count)
+    ? payableCount
+      ? t.plans.paidOf(progress.paidCount, payableCount)
       : ""
     : describeRule(
         {
@@ -56,18 +62,23 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
       );
 
   return (
-    <main className="flex flex-col gap-5 pb-6 lg:max-w-3xl">
+    <main className="flex flex-col gap-4 pb-6">
       <header className="flex items-center gap-2">
-        <Link href="/plans" className="rounded-lg p-2 text-muted transition active:bg-surface2">
-          <ChevronLeft className="size-5 flip-rtl" />
-        </Link>
+        <BackLink fallback="/plans" />
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">
           {displayTitle(plan, locale)}
         </h1>
       </header>
 
+      <Columns id="plan" from="lg" widths={await columnWidths("plan", [1, 1.4])} defaults={[1, 1.4]}>
+      <div className="flex flex-col gap-4 lg:sticky lg:top-6">
       <section className="card p-4">
-        <div className="tnum text-3xl font-semibold">{money(plan.amount)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className={`tnum text-3xl font-semibold ${plan.txType === "income" ? "text-income" : "text-expense"}`}>{money(plan.amount)}</div>
+          <span className="text-sm text-muted">
+            {[displayName(plan.account, locale), displayName(plan.area, locale)].filter(Boolean).join(" · ")}
+          </span>
+        </div>
         <div className="mt-1 text-sm text-muted">{schedule}</div>
 
         {isInstallment && (
@@ -101,6 +112,9 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
         currency={plan.currency}
       />
 
+      <HistoryPanel entity="Plan" rowId={plan.id} />
+      </div>
+
       <section>
         <h2 className="mb-2 px-1 font-semibold">{t.plans.schedule}</h2>
         <OccurrenceList
@@ -121,6 +135,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
           }}
         />
       </section>
+      </Columns>
     </main>
   );
 }

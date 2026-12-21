@@ -7,8 +7,7 @@
  */
 
 import { db } from "./db";
-import { getAccountBalances } from "./queries";
-import { addMonths, cycleRange, today, type PlainDate } from "./dates";
+import type { PlainDate } from "./dates";
 
 export type BreakdownSlice = {
   id: string | null;
@@ -103,80 +102,6 @@ export async function getAreaBreakdown(
     .sort((a, b) => b.amount - a.amount);
 
   return { slices, total };
-}
-
-export type ForecastMonth = {
-  /** First day of the cycle, used as the key and for the label. */
-  start: PlainDate;
-  end: PlainDate;
-  dueExpenses: number;
-  dueIncome: number;
-  /** Running balance after this cycle's scheduled items. */
-  projectedBalance: number;
-};
-
-/**
- * Where the balance lands over the coming months, given everything already
- * scheduled.
- *
- * This is deliberately only the SCHEDULED items — recurring bills and
- * installments. It doesn't try to predict discretionary spending, because a
- * guess dressed up as a projection is worse than no projection.
- */
-export async function getForecast(
-  workspaceId: string,
-  monthStartDay: number,
-  months = 6,
-): Promise<{ startingBalance: number; stillDueThisCycle: number; cycles: ForecastMonth[] }> {
-  const balances = await getAccountBalances(workspaceId);
-  const startingBalance = balances
-    .filter((account) => account.includeInTotals)
-    .reduce((sum, account) => sum + account.balance, 0);
-
-  const horizon = addMonths(today(), months);
-  const occurrences = await db.occurrence.findMany({
-    where: {
-      workspaceId,
-      status: "due",
-      dueDate: { lte: horizon },
-      plan: { status: "active" },
-    },
-    select: { dueDate: true, plannedAmount: true, plan: { select: { txType: true } } },
-  });
-
-  const cycles: ForecastMonth[] = [];
-  let running = startingBalance;
-  let cursor = today();
-
-  for (let index = 0; index < months; index += 1) {
-    const { start, end } = cycleRange(cursor, monthStartDay);
-
-    // Overdue items belong to the first cycle — they're still owed today, not
-    // in whatever month they were originally due.
-    const inCycle = occurrences.filter((occurrence) =>
-      index === 0
-        ? occurrence.dueDate <= end
-        : occurrence.dueDate >= start && occurrence.dueDate <= end,
-    );
-
-    const dueExpenses = inCycle
-      .filter((occurrence) => occurrence.plan.txType === "expense")
-      .reduce((sum, occurrence) => sum + occurrence.plannedAmount, 0);
-    const dueIncome = inCycle
-      .filter((occurrence) => occurrence.plan.txType === "income")
-      .reduce((sum, occurrence) => sum + occurrence.plannedAmount, 0);
-
-    running = running + dueIncome - dueExpenses;
-    cycles.push({ start, end, dueExpenses, dueIncome, projectedBalance: running });
-
-    cursor = addMonths(start, 1);
-  }
-
-  return {
-    startingBalance,
-    stillDueThisCycle: cycles[0]?.dueExpenses ?? 0,
-    cycles,
-  };
 }
 
 export type BudgetProgress = {
