@@ -8,6 +8,7 @@
     "start": "next start",
     "start:lan": "next start -H 0.0.0.0 -p 3000",
     "lint": "eslint .",
+    "postinstall": "prisma generate",
     "check:core": "tsx scripts/check-core.ts",
     "check:plans": "tsx scripts/check-plans.ts",
     "check:migration": "tsx scripts/run-migration-check.ts",
