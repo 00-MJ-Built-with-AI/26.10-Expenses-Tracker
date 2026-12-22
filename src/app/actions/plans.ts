@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { requireWrite } from "@/lib/workspace";
+import { payingAccount } from "@/lib/accounts";
 import { tracked } from "@/lib/tracked";
 import { toBaseAmount } from "@/lib/fx";
 import { MAX_MINOR } from "@/lib/money";
@@ -390,10 +391,7 @@ export async function payOffPlanEarly(
     const { settlementAmount, occurrenceIds } = computeEarlyPayoff(plan.occurrences);
     if (occurrenceIds.length === 0) return { ok: false, error: "Nothing left to pay." };
 
-    const account = await db.account.findFirst({
-      where: { id: plan.accountId, workspaceId: workspace.id },
-      select: { currency: true },
-    });
+    const account = await payingAccount(workspace.id, plan.accountId);
     if (!account) return { ok: false, error: "Account not found." };
 
     const { baseAmount, fxRate } = await toBaseAmount(
@@ -414,7 +412,7 @@ export async function payOffPlanEarly(
           baseAmount,
           fxRate,
           date,
-          accountId: plan.accountId,
+          accountId: account.id,
           areaId: plan.areaId,
           categoryId: plan.categoryId,
           payee: plan.payee,

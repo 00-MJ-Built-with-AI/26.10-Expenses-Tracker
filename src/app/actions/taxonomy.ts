@@ -205,6 +205,8 @@ const accountSchema = z.object({
   creditLimit: z.number().int().min(0).max(MAX_MINOR).nullable().optional(),
   statementDay: z.number().int().min(1).max(31).nullable().optional(),
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
+  /** Card only: the account its payments leave. */
+  payFromAccountId: z.string().min(1).nullable().optional(),
   includeInTotals: z.boolean().default(true),
 });
 
@@ -230,8 +232,17 @@ export async function saveAccount(id: string | null, raw: unknown): Promise<Acti
       creditLimit: input.type === "card" ? (input.creditLimit ?? null) : null,
       statementDay: input.type === "card" ? (input.statementDay ?? null) : null,
       dueDay: input.type === "card" ? (input.dueDay ?? null) : null,
+      payFromAccountId: input.type === "card" ? (input.payFromAccountId ?? null) : null,
       includeInTotals: input.includeInTotals,
     };
+
+    if (data.payFromAccountId) {
+      const payer = await db.account.findFirst({
+        where: { id: data.payFromAccountId, workspaceId: workspace.id, type: { not: "card" } },
+        select: { id: true },
+      });
+      if (!payer) return { ok: false, error: "Account not found." };
+    }
 
     if (id) {
       const existing = await db.account.findFirst({ where: { id, workspaceId: workspace.id } });
@@ -283,19 +294,14 @@ export async function restoreAccount(id: string): Promise<ActionResult> {
   });
 }
 
-/**
- * Set a card's starting balance back to "nothing owed".
- *
- * For the easy mistake of typing the credit limit as the opening balance, which
- * makes the app count the bank's money as yours.
- */
-export async function clearCardOpening(id: string): Promise<ActionResult> {
+/** The switch on an account: does it count towards the total? */
+export async function setAccountCounts(id: string, includeInTotals: boolean): Promise<ActionResult> {
   return tracked<ActionResult>("update", "Account", async () => {
     const { workspace } = await requireWrite();
-    const account = await db.account.findFirst({ where: { id, workspaceId: workspace.id, type: "card" } });
+    const account = await db.account.findFirst({ where: { id, workspaceId: workspace.id } });
     if (!account) return { ok: false, error: "Not found." };
 
-    await db.account.update({ where: { id }, data: { openingBalance: 0 } });
+    await db.account.update({ where: { id }, data: { includeInTotals: includeInTotals === true } });
     revalidateEverything();
     return { ok: true, data: undefined };
   });

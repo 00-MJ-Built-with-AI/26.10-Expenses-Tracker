@@ -322,7 +322,17 @@ async function write(
 
   await tx.account.createMany({
     data: backup.accounts.map(
-      (row) => ({ ...row, ...stamps(row), id: id(row), workspaceId }) as never,
+      (row) =>
+        ({
+          ...row,
+          ...stamps(row),
+          id: id(row),
+          workspaceId,
+          payFromAccountId: remap(row.payFromAccountId),
+          // Files from before cards had a paying account also marked every card
+          // as counted, which now means "take its debt off my total".
+          ...(row.type === "card" && !("payFromAccountId" in row) ? { includeInTotals: false } : {}),
+        }) as never,
     ),
   });
 

@@ -6,6 +6,7 @@ import { Check, Pencil, SkipForward, Trash2, Undo2 } from "lucide-react";
 
 import { EditScopeDialog } from "./edit-scope-dialog";
 import { OccurrenceEditor } from "./occurrence-editor";
+import { usePickerData } from "@/components/quick-add/quick-add-provider";
 import { ConfirmPaymentSheet } from "@/components/due/confirm-payment-sheet";
 import { deletePlanOccurrence } from "@/app/actions/plans";
 import { unpayOccurrence, unskipOccurrence } from "@/app/actions/occurrences";
@@ -42,6 +43,7 @@ export function OccurrenceList({
   const { t, money, date: formatDate } = useI18n();
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const { accounts } = usePickerData();
 
   const [editing, setEditing] = useState<OccurrenceRow | null>(null);
   const [paying, setPaying] = useState<OccurrenceRow | null>(null);
@@ -157,6 +159,8 @@ export function OccurrenceList({
               dueDate: paying.dueDate,
               plannedAmount: paying.plannedAmount,
               plan,
+              // One month can sit on another card than its plan.
+              account: accounts.find((account) => account.id === paying.overrideAccountId) ?? null,
             } as DueOccurrence
           }
           onClose={() => setPaying(null)}

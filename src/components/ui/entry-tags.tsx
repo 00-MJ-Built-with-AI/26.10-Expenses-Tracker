@@ -22,20 +22,42 @@ const PILL =
   "inline-flex items-center gap-1 rounded-md bg-surface2 px-1.5 py-0.5 text-[11px] leading-none text-ink/80 transition hover:bg-line hover:text-ink";
 const EMPTY = "border border-dashed border-line bg-transparent text-muted";
 
-/** Which card it's on and whose it is. Click either one to change it. */
+type Kind = "expense" | "income";
+
+/** Categories that can be chosen: the right kind, and not a group of others. */
+function useCategoryOptions(kind: Kind): TagOption[] {
+  const { locale } = useI18n();
+  const { categories } = usePickerData();
+  const parents = new Set(categories.map((item) => item.parentId));
+  return categories
+    .filter((item) => (item.kind === kind || item.kind === "both") && !parents.has(item.id))
+    .map((item) => ({ id: item.id, label: displayName(item, locale), icon: item.icon, color: item.color }));
+}
+
+/** Account, category, area, in that order. Click any of them to change it. */
 export function EntryTags({
   account,
   area,
+  category = null,
   onAccount,
   onArea,
+  onCategory,
+  kind = "expense",
+  moneyOnly,
   accountClearable,
   footer,
   className,
 }: {
   account: Tagged | null;
   area: Tagged | null;
+  category?: Tagged | null;
   onAccount: (id: string | null) => void;
   onArea: (id: string | null) => void;
+  /** Left out for things without a category, like a debt. */
+  onCategory?: (id: string | null) => void;
+  kind?: Kind;
+  /** Offer only accounts money can leave — a bill isn't paid from a card. */
+  moneyOnly?: boolean;
   /** A payment always comes from somewhere; a debt needn't. */
   accountClearable?: boolean;
   footer?: ReactNode;
@@ -43,6 +65,8 @@ export function EntryTags({
 }) {
   const { t, locale } = useI18n();
   const data = usePickerData();
+  const categories = useCategoryOptions(kind);
+  const accounts = moneyOnly ? data.accounts.filter((item) => item.type !== "card") : data.accounts;
   const options = (items: Tagged[], withIcon: boolean): TagOption[] =>
     items.map((item) => ({
       id: item.id,
@@ -52,10 +76,10 @@ export function EntryTags({
     }));
 
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1", className)}>
+    <span className={cn("inline-flex max-w-full flex-wrap items-center gap-1", className)}>
       <TagMenu
         label={t.common.account}
-        options={options(data.accounts, true)}
+        options={options(accounts, true)}
         value={account?.id ?? null}
         onPick={onAccount}
         clearable={accountClearable}
@@ -73,6 +97,28 @@ export function EntryTags({
           `+ ${t.common.account}`
         )}
       </TagMenu>
+      {onCategory && (
+        <TagMenu
+          label={t.common.category}
+          options={categories}
+          value={category?.id ?? null}
+          onPick={onCategory}
+          clearable
+          footer={footer}
+          className={cn(PILL, !category && EMPTY)}
+        >
+          {category ? (
+            <>
+              <span style={{ color: category.color }}>
+                <Icon name={category.icon ?? "circle-ellipsis"} className="size-3" />
+              </span>
+              {displayName(category, locale)}
+            </>
+          ) : (
+            `+ ${t.common.category}`
+          )}
+        </TagMenu>
+      )}
       <TagMenu
         label={t.common.area}
         options={options(data.areas, false)}
@@ -106,20 +152,17 @@ export function CategoryTag({
   category: { id: string; icon: string; color: string } | null;
   /** Drawn when there's no category yet. */
   fallback: { icon: string; color: string } | null;
-  kind: "expense" | "income";
+  kind: Kind;
   onPick: (id: string | null) => void;
   footer?: ReactNode;
 }) {
-  const { t, locale } = useI18n();
-  const data = usePickerData();
-  const parents = new Set(data.categories.map((item) => item.parentId));
+  const { t } = useI18n();
+  const options = useCategoryOptions(kind);
 
   return (
     <TagMenu
       label={t.common.category}
-      options={data.categories
-        .filter((item) => (item.kind === kind || item.kind === "both") && !parents.has(item.id))
-        .map((item) => ({ id: item.id, label: displayName(item, locale), icon: item.icon, color: item.color }))}
+      options={options}
       value={category?.id ?? null}
       onPick={onPick}
       clearable

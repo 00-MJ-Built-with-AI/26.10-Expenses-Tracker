@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { today as todayPlain } from "@/lib/dates";
 import { toBaseAmount } from "@/lib/fx";
 import { requireWrite } from "@/lib/workspace";
+import { payingAccount } from "@/lib/accounts";
 import { tracked } from "@/lib/tracked";
 import { DEBT_DIRECTIONS } from "@/lib/enums";
 import { MAX_MINOR } from "@/lib/money";
@@ -186,12 +187,7 @@ export async function settleDebt(
 
     const date = parsed.data.date ?? todayPlain();
 
-    const account = accountId
-      ? await db.account.findFirst({
-          where: { id: accountId, workspaceId: workspace.id },
-          select: { id: true, currency: true },
-        })
-      : null;
+    const account = accountId ? await payingAccount(workspace.id, accountId) : null;
     if (accountId && !account) return { ok: false, error: "Account not found." };
     if (account && account.currency !== debt.currency) {
       return { ok: false, error: `Pick an account in ${debt.currency}.` };

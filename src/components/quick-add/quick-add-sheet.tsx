@@ -303,6 +303,10 @@ export function QuickAddSheet({
             </div>
           )}
 
+          {(account?.type === "card" || data.accounts.find((a) => a.id === toAccountId)?.type === "card") && (
+            <p className="rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">{t.accounts.looseHint}</p>
+          )}
+
           {error && (
             <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>
           )}

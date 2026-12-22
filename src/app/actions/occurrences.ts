@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { toBaseAmount } from "@/lib/fx";
 import { MAX_MINOR } from "@/lib/money";
 import { requireWrite } from "@/lib/workspace";
+import { payingAccount } from "@/lib/accounts";
 import { tracked } from "@/lib/tracked";
 import type { ActionResult } from "./transactions";
 
@@ -47,11 +48,11 @@ export async function confirmOccurrence(raw: unknown): Promise<ActionResult<{ tr
     if (!occurrence) return { ok: false, error: "Not found." };
     if (occurrence.status === "paid") return { ok: false, error: "Already paid." };
 
-    const accountId = input.accountId ?? occurrence.overrideAccountId ?? occurrence.plan.accountId;
-    const account = await db.account.findFirst({
-      where: { id: accountId, workspaceId: workspace.id },
-      select: { currency: true },
-    });
+    // A bill on a card is paid from the bank account behind it, not the card.
+    const account = await payingAccount(
+      workspace.id,
+      input.accountId ?? occurrence.overrideAccountId ?? occurrence.plan.accountId,
+    );
     if (!account) return { ok: false, error: "Account not found." };
 
     const { baseAmount, fxRate } = await toBaseAmount(
@@ -72,7 +73,7 @@ export async function confirmOccurrence(raw: unknown): Promise<ActionResult<{ tr
           baseAmount,
           fxRate,
           date: input.date,
-          accountId,
+          accountId: account.id,
           areaId: occurrence.overrideAreaId ?? occurrence.plan.areaId,
           categoryId: occurrence.overrideCategoryId ?? occurrence.plan.categoryId,
           payee: occurrence.overridePayee ?? occurrence.plan.payee,

@@ -10,7 +10,8 @@ import { AppearancePicker, PALETTE } from "./appearance-picker";
 import { removeAccount, restoreAccount, saveAccount } from "@/app/actions/taxonomy";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
-import { cardFigures } from "@/lib/card";
+import { usePickerData } from "@/components/quick-add/quick-add-provider";
+import { cardFigures, paysFrom } from "@/lib/card";
 import { CURRENCIES, parseAmount, toMajor } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import type { AccountType } from "@/lib/enums";
@@ -28,6 +29,7 @@ export type AccountRecord = {
   creditLimit: number | null;
   statementDay: number | null;
   dueDay: number | null;
+  payFromAccountId: string | null;
   includeInTotals: boolean;
   archived: boolean;
   balance: number;
@@ -167,7 +169,8 @@ export function AccountEditor({
   account: AccountRecord | null;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { accounts } = usePickerData();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -194,6 +197,11 @@ export function AccountEditor({
   );
   const [statementDay, setStatementDay] = useState(account?.statementDay ?? 25);
   const [dueDay, setDueDay] = useState(account?.dueDay ?? 10);
+  const payers = accounts.filter((item) => item.type !== "card" && item.id !== account?.id);
+  const [payFrom, setPayFrom] = useState<string | null>(
+    // As a card would pay today, so what's shown is what happens.
+    () => paysFrom("", [{ id: "", type: "card", payFromAccountId: account?.payFromAccountId }, ...payers]) || null,
+  );
 
   const types: Array<[AccountType, string]> = [
     ["cash", t.accounts.cash],
@@ -223,6 +231,7 @@ export function AccountEditor({
         creditLimit: type === "card" ? (parseAmount(creditLimit, currency) ?? null) : null,
         statementDay: type === "card" ? statementDay : null,
         dueDay: type === "card" ? dueDay : null,
+        payFromAccountId: type === "card" ? payFrom : null,
         includeInTotals,
       });
       if (!result.ok) {
@@ -323,7 +332,11 @@ export function AccountEditor({
                 onClick={() => {
                   // The two kinds count in opposite directions, so a figure
                   // typed for one means something else for the other.
-                  if ((value === "card") !== (type === "card")) setOpening("0");
+                  if ((value === "card") !== (type === "card")) {
+                    setOpening("0");
+                    // A card's debt is only taken off the total if asked for.
+                    setIncludeInTotals(value !== "card");
+                  }
                   setType(value);
                 }}
                 className={cn(
@@ -386,6 +399,24 @@ export function AccountEditor({
                 className="field tnum"
               />
             </div>
+            <div>
+              <label className="label" htmlFor="acc-payer">
+                {t.accounts.payFrom}
+              </label>
+              <select
+                id="acc-payer"
+                value={payFrom ?? ""}
+                onChange={(event) => setPayFrom(event.target.value || null)}
+                className="field"
+              >
+                {payers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {displayName(item, locale)}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted">{t.accounts.payFromHint}</p>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label" htmlFor="acc-statement">
@@ -426,7 +457,7 @@ export function AccountEditor({
             onChange={(event) => setIncludeInTotals(event.target.checked)}
             className="size-4 accent-[color:rgb(var(--accent))]"
           />
-          <span className="text-sm">{t.accounts.includeInTotals}</span>
+          <span className="text-sm">{type === "card" ? t.accounts.countOwed : t.accounts.includeInTotals}</span>
         </label>
 
         <AppearancePicker icon={icon} color={color} onIconChange={setIcon} onColorChange={setColor} />

@@ -199,6 +199,9 @@ model Account {
   statementDay Int?
   /// Day of month the payment is due (1-31).
   dueDay       Int?
+  /// The account this card's monthly payments leave. A plain id, not a
+  /// relation: an account pointing at an account has no safe restore order.
+  payFromAccountId String?
 
   color             String  @default("#6c7fff")
   icon              String  @default("credit-card")

@@ -3,15 +3,15 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, Plus, TriangleAlert } from "lucide-react";
+import { ChevronLeft, Pencil, Plus } from "lucide-react";
 
 import { IconBadge } from "@/components/ui/icon";
 import { AccountEditor } from "@/components/settings/account-manager";
 import { useQuickAdd } from "@/components/quick-add/quick-add-provider";
-import { clearCardOpening } from "@/app/actions/taxonomy";
+import { setAccountCounts } from "@/app/actions/taxonomy";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName, displayTitle, fullName } from "@/lib/display";
-import { cardFigures, openingLooksWrong } from "@/lib/card";
+import { cardFigures } from "@/lib/card";
 import { cn } from "@/lib/cn";
 import type { AccountOverview } from "@/lib/accounts";
 
@@ -72,8 +72,6 @@ export function AccountPanel({ account, linked = true }: { account: AccountOverv
         )}
       </header>
 
-      {openingLooksWrong(account) && <OpeningWarning account={account} />}
-
       <div className="grid grid-cols-2 gap-3">
         {card ? (
           <>
@@ -108,8 +106,18 @@ export function AccountPanel({ account, linked = true }: { account: AccountOverv
         </div>
       )}
 
+      <div className="flex flex-col gap-1.5">
+        {card && account.payFrom && (
+          <p className="text-xs text-muted">{t.accounts.paidBy(displayName(account.payFrom, locale))}</p>
+        )}
+        <CountSwitch account={account} />
+        {account.outsidePlans > 0 && (
+          <p className="text-xs text-warn">{t.accounts.outsidePlans(account.outsidePlans)}</p>
+        )}
+      </div>
+
       <div>
-        <h3 className="label mb-1">{t.accounts.paidFromHere}</h3>
+        <h3 className="label mb-1">{card ? t.accounts.plansOnCard : t.accounts.paidFromHere}</h3>
         {account.plans.length === 0 ? (
           <p className="text-xs text-muted">{t.accounts.noPlans}</p>
         ) : (
@@ -124,6 +132,7 @@ export function AccountPanel({ account, linked = true }: { account: AccountOverv
                   <span className="block truncate">{displayTitle(plan, locale)}</span>
                   <span className="block truncate text-xs text-muted">
                     {[
+                      plan.category && displayName(plan.category, locale),
                       plan.area && displayName(plan.area, locale),
                       plan.nextDueDate && formatDate(plan.nextDueDate, "short"),
                       // Only a plan that ends has an amount left; an open bill
@@ -176,30 +185,33 @@ function Figure({
   );
 }
 
-function OpeningWarning({ account }: { account: AccountOverview }) {
-  const { t, money } = useI18n();
+/** Does this account count towards the total? For a card: is its debt taken off? */
+function CountSwitch({ account }: { account: AccountOverview }) {
+  const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const on = account.includeInTotals;
 
   return (
-    <div className="flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={pending}
+      onClick={() =>
+        startTransition(async () => {
+          await setAccountCounts(account.id, !on);
+          router.refresh();
+        })
+      }
+      className="flex w-full items-center gap-3 rounded-xl bg-surface2 px-3 py-2 text-start text-xs transition hover:bg-line disabled:opacity-60"
+    >
       <span className="min-w-0 flex-1">
-        {t.accounts.openingLooksWrong(money(account.openingBalance, { currency: account.currency }))}
+        {account.type === "card" ? t.accounts.countOwed : t.accounts.includeInTotals}
       </span>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            await clearCardOpening(account.id);
-            router.refresh();
-          })
-        }
-        className="shrink-0 rounded-lg border border-warn/50 px-2.5 py-1 font-medium transition hover:bg-warn hover:text-bg disabled:opacity-50"
-      >
-        {t.accounts.openingFix}
-      </button>
-    </div>
+      <span className={cn("flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition", on ? "justify-end bg-accent" : "bg-line")}>
+        <span className="size-3 rounded-full bg-white" />
+      </span>
+    </button>
   );
 }

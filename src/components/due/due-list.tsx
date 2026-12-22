@@ -174,6 +174,9 @@ function BillRow({ bill, onPay, onEdit }: { bill: DueOccurrence; onPay: () => vo
           <EntryTags
             account={account}
             area={bill.area ?? plan.area}
+            category={bill.category ?? plan.category}
+            kind={plan.txType === "income" ? "income" : "expense"}
+            onCategory={(categoryId) => tag({ categoryId })}
             onAccount={(id) => id && tag({ accountId: id })}
             onArea={(areaId) => tag({ areaId })}
             footer={reach}

@@ -29,9 +29,9 @@ export function arrive(url: string): number | null {
   const path = pathOf(url);
   const known = trail.findIndex((stop) => pathOf(stop.url) === path);
   if (known >= 0) trail = trail.slice(0, known);
-  else if (parentOf(path) === null) trail = [];
   else while (trail.length > 0 && isForm(pathOf(trail[trail.length - 1].url))) trail.pop();
   trail.push({ url, y: 0 });
+  if (trail.length > 30) trail.shift();
 
   const y = restore;
   restore = null;
@@ -51,14 +51,16 @@ export function setLeaveGuard(next: (() => boolean) | null) {
   guard = next;
 }
 
-/** Go back one screen. Returns false where there's nowhere further up. */
+/** Screens Escape never leaves: the first one, and the ones before signing in. */
+const isEnd = (path: string) => path === "/" || /^\/(login|register|invite)/.test(path);
+
+/** Go back one screen, or Home. Returns false where there's nowhere further. */
 export function goBack(push: (url: string) => void, path: string): boolean {
-  const parent = parentOf(path);
-  if (parent === null) return false;
+  if (isEnd(path)) return false;
   if (guard?.()) return true;
 
   const previous = trail.length > 1 ? trail[trail.length - 2] : null;
   restore = previous?.y ?? 0;
-  push(previous?.url ?? parent);
+  push(previous?.url ?? parentOf(path) ?? "/");
   return true;
 }

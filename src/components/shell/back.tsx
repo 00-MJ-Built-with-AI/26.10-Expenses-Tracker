@@ -6,9 +6,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 
 import { useI18n } from "@/lib/i18n/provider";
-import { arrive, goBack, noteScroll } from "@/lib/trail";
+import { arrive, goBack, noteScroll, parentOf } from "@/lib/trail";
 
-/** Escape goes back a screen — once nothing is open that it would close first. */
+/** Escape goes back a screen, but only once no pop-up is left for it to close. */
 export function BackKey() {
   const router = useRouter();
   const pathname = usePathname();
@@ -30,6 +30,16 @@ export function BackKey() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
+      // This listener is older than any pop-up's, so it hears the key first. The
+      // pop-up is still on the page at that point: leave this press to it.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      // Same for a search box being typed in: the first press leaves the box.
+      const field = event.target as HTMLElement | null;
+      if (parentOf(pathname) === null && field?.matches?.("input, textarea, select")) {
+        event.preventDefault();
+        field.blur();
+        return;
+      }
       if (goBack((url) => router.push(url, { scroll: false }), pathname)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);

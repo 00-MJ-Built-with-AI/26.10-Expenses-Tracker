@@ -166,6 +166,7 @@ function MonthCard({
                   {[
                     event.lateSince && t.overview.late(formatDate(event.lateSince, "short")),
                     event.account && displayName(event.account, locale),
+                    event.category && displayName(event.category, locale),
                     event.area && displayName(event.area, locale),
                     t.overview.leaves(plain(event.balance)),
                   ]

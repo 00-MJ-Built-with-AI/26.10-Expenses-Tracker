@@ -13,6 +13,7 @@ import { removeDebt, reopenDebt, saveDebt, settleDebt } from "@/app/actions/debt
 import { useI18n } from "@/lib/i18n/provider";
 import { parseAmount, toMajor } from "@/lib/money";
 import { today, type PlainDate } from "@/lib/dates";
+import { paysFrom } from "@/lib/card";
 import { cn } from "@/lib/cn";
 import type { DebtRecord } from "@/lib/queries";
 
@@ -298,7 +299,10 @@ export function SettleSheet({ entry, onClose }: { entry: DebtRecord; onClose: ()
   const [amount, setAmount] = useState(String(toMajor(outstanding, entry.currency)));
   const [paidOn, setPaidOn] = useState<PlainDate>(today());
   const [accountId, setAccountId] = useState<string | null>(
-    entry.accountId ?? (lent ? data.defaults.income.accountId : data.defaults.expense.accountId),
+    () => {
+      const usual = entry.accountId ?? (lent ? data.defaults.income.accountId : data.defaults.expense.accountId);
+      return usual && paysFrom(usual, data.accounts);
+    },
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -362,7 +366,7 @@ export function SettleSheet({ entry, onClose }: { entry: DebtRecord; onClose: ()
 
         <div>
           <EntryPickers
-            data={data}
+            data={{ ...data, accounts: data.accounts.filter((account) => account.type !== "card") }}
             kind={lent ? "income" : "expense"}
             account={{
               title: lent ? t.debts.paidInto : t.quickAdd.payment,

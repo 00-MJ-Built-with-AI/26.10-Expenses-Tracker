@@ -117,6 +117,9 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
             <EntryTags
               account={plan.account}
               area={plan.area}
+              category={plan.category}
+              kind={plan.txType === "income" ? "income" : "expense"}
+              onCategory={(categoryId) => tag({ categoryId })}
               onAccount={(id) => id && tag({ accountId: id })}
               onArea={(areaId) => tag({ areaId })}
             />

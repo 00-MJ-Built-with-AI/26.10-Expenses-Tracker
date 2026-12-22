@@ -34,7 +34,7 @@ export type TransactionRowData = {
   categoryId: string | null;
   /** Set when this came from a recurring bill or an installment. */
   planId: string | null;
-  account: { id: string; name: string; nameAr: string | null; shortName: string | null; icon: string; color: string } | null;
+  account: { id: string; name: string; nameAr: string | null; shortName: string | null; icon: string; color: string; type: string } | null;
   toAccount: { name: string; nameAr: string | null; shortName: string | null } | null;
   category: { id: string; name: string; nameAr: string | null; icon: string; color: string } | null;
   area: { id: string; name: string; nameAr: string | null; color: string } | null;
@@ -45,6 +45,7 @@ export type TransactionRowData = {
     kind: string;
     count: number | null;
     downPayment: number | null;
+    account: { id: string; name: string; nameAr: string | null; shortName: string | null; type: string };
   } | null;
   occurrence: { dueDate: string; seq: number } | null;
 };
@@ -125,6 +126,14 @@ export function TransactionRow({
       displayName(transaction.category, locale) ||
       (transaction.type === "income" ? t.txn.income : t.txn.expense);
 
+  // An installment on a card, paid from the bank: say which card it freed up.
+  const freed =
+    transaction.plan?.kind === "installment" &&
+    transaction.plan.account.type === "card" &&
+    transaction.account?.type !== "card"
+      ? transaction.plan.account
+      : null;
+
   const dueDate = transaction.occurrence?.dueDate;
   // Only worth saying when it isn't the day it was paid — otherwise it's noise.
   const paidLate = dueDate && dueDate !== transaction.date;
@@ -166,6 +175,7 @@ export function TransactionRow({
           t,
         )
       : null,
+    freed ? t.accounts.frees(displayName(freed, locale)) : null,
     isTransfer ? null : transaction.note,
   ].filter(Boolean);
 
@@ -210,6 +220,10 @@ export function TransactionRow({
               <EntryTags
                 account={transaction.account}
                 area={transaction.area}
+                category={transaction.category}
+                kind={isIncome ? "income" : "expense"}
+                onCategory={(categoryId) => tag({ categoryId })}
+                moneyOnly={transaction.planId !== null}
                 onAccount={(id) => id && tag({ accountId: id })}
                 onArea={(areaId) => tag({ areaId })}
               />

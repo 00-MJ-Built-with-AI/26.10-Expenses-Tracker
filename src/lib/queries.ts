@@ -7,6 +7,7 @@ import {
   today,
   type PlainDate,
 } from "./dates";
+import { cardBalance, LOOSE_ON_CARD } from "./card";
 
 /** Everything the quick-add sheet needs to render without a second round trip. */
 export type PickerData = Awaited<ReturnType<typeof getPickerData>>;
@@ -18,7 +19,7 @@ export async function getPickerData(workspaceId: string) {
       orderBy: { sortOrder: "asc" },
       select: {
         id: true, name: true, nameAr: true, shortName: true, type: true, currency: true,
-        icon: true, color: true, creditLimit: true,
+        icon: true, color: true, creditLimit: true, payFromAccountId: true,
       },
     }),
     // Alphabetical, not creation order. These are short codes — MJ, HM, JOB,
@@ -103,6 +104,9 @@ export async function getPickerData(workspaceId: string) {
  *
  * Computed from transactions rather than kept as a running column, so a
  * back-dated or corrected entry can never leave a stale figure behind.
+ *
+ * A credit card is different: its balance is minus what's still to pay on the
+ * installments inside it, so paying a month frees that much of the limit.
  */
 export async function getAccountBalances(
   workspaceId: string,
@@ -125,11 +129,27 @@ export async function getAccountBalances(
     }),
   ]);
 
-  const transferIn = await db.transaction.groupBy({
-    by: ["toAccountId"],
-    where: { workspaceId, type: "transfer", toAccountId: { not: null } },
-    _sum: { amount: true },
-  });
+  const [transferIn, stillToPay] = await Promise.all([
+    db.transaction.groupBy({
+      by: ["toAccountId"],
+      where: { workspaceId, type: "transfer", toAccountId: { not: null } },
+      _sum: { amount: true },
+    }),
+    db.occurrence.findMany({
+      where: {
+        workspaceId,
+        status: "due",
+        plan: { kind: "installment", status: { in: ["active", "paused"] } },
+      },
+      select: { plannedAmount: true, overrideAccountId: true, plan: { select: { accountId: true } } },
+    }),
+  ]);
+
+  const onPlans = new Map<string, number>();
+  for (const { plannedAmount, overrideAccountId, plan } of stillToPay) {
+    const id = overrideAccountId ?? plan.accountId;
+    onPlans.set(id, (onPlans.get(id) ?? 0) + plannedAmount);
+  }
 
   const out = new Map<string, number>();
   for (const row of outgoing) {
@@ -147,7 +167,10 @@ export async function getAccountBalances(
 
   return accounts.map((account) => ({
     ...account,
-    balance: account.openingBalance + (inn.get(account.id) ?? 0) - (out.get(account.id) ?? 0),
+    balance:
+      account.type === "card"
+        ? cardBalance(account.openingBalance, onPlans.get(account.id) ?? 0)
+        : account.openingBalance + (inn.get(account.id) ?? 0) - (out.get(account.id) ?? 0),
   }));
 }
 
@@ -161,7 +184,12 @@ export async function getPeriodSummary(
 
   const rows = await db.transaction.groupBy({
     by: ["type"],
-    where: { workspaceId, date: { gte: start, lte: end }, type: { in: ["expense", "income"] } },
+    where: {
+      workspaceId,
+      date: { gte: start, lte: end },
+      type: { in: ["expense", "income"] },
+      NOT: LOOSE_ON_CARD,
+    },
     _sum: { baseAmount: true },
   });
 
@@ -189,14 +217,18 @@ const TRANSACTION_ROW_SELECT = {
   areaId: true,
   categoryId: true,
   planId: true,
-  account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
+  account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true, type: true } },
   toAccount: { select: { name: true, nameAr: true, shortName: true } },
   category: { select: { id: true, name: true, nameAr: true, icon: true, color: true } },
   area: { select: { id: true, name: true, nameAr: true, color: true } },
   attachments: { select: { id: true, fileName: true, mimeType: true } },
   // A transaction born from a plan should say so: "Piano", not "Expense".
   plan: {
-    select: { title: true, titleAr: true, kind: true, count: true, downPayment: true },
+    select: {
+      title: true, titleAr: true, kind: true, count: true, downPayment: true,
+      // Which card the payment freed up, when the plan sits on one.
+      account: { select: { id: true, name: true, nameAr: true, shortName: true, type: true } },
+    },
   },
   // The slot it settled, so the row can show what it was DUE on next to what it
   // was actually PAID on.

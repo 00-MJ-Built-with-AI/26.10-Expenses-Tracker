@@ -13,6 +13,7 @@
 import { db } from "./db";
 import { addDays, addMonths, cycleRange, today, type PlainDate } from "./dates";
 import { getAccountBalances } from "./queries";
+import { paysFrom } from "./card";
 
 type Tag = { name: string; nameAr: string | null; color: string };
 
@@ -29,6 +30,7 @@ export type JourneyEvent = {
   amount: number;
   account: (Tag & { shortName: string | null; icon: string }) | null;
   area: Tag | null;
+  category?: Tag | null;
   href: string;
   /** Balance once this has happened, debts included. */
   balance: number;
@@ -174,10 +176,12 @@ export async function getJourney(
       include: {
         account: { select: { name: true, nameAr: true, shortName: true, icon: true, color: true } },
         area: { select: { name: true, nameAr: true, color: true } },
+        category: { select: { name: true, nameAr: true, color: true } },
         plan: {
           include: {
             account: { select: { name: true, nameAr: true, shortName: true, icon: true, color: true } },
             area: { select: { name: true, nameAr: true, color: true } },
+            category: { select: { name: true, nameAr: true, color: true } },
           },
         },
       },
@@ -201,17 +205,32 @@ export async function getJourney(
   const counted = new Set(accounts.filter((a) => a.includeInTotals && !a.archived).map((a) => a.id));
   const balance = accounts.filter((a) => counted.has(a.id)).reduce((sum, a) => sum + a.balance, 0);
 
+  const cards = new Set(accounts.filter((a) => a.type === "card").map((a) => a.id));
+
+  /**
+   * What paying a bill does to the counted total. One on a card leaves the
+   * account that pays the card; if that card's debt is counted too, the debt
+   * shrinks by as much and the total doesn't move.
+   */
+  const billEffect = (o: (typeof occurrences)[number]) => {
+    const on = o.overrideAccountId ?? o.plan.accountId;
+    const signed = o.plan.txType === "income" ? o.plannedAmount : -o.plannedAmount;
+    const frees = cards.has(on) && counted.has(on) && o.plan.kind === "installment" ? o.plannedAmount : 0;
+    return (counted.has(paysFrom(on, accounts)) ? signed : 0) + frees;
+  };
+
   const movements: Movement[] = occurrences
-    .filter((o) => counted.has(o.overrideAccountId ?? o.plan.accountId))
+    .filter((o) => billEffect(o) !== 0)
     .map((o) => ({
       key: o.id,
       due: o.dueDate,
       kind: "bill" as const,
       title: o.plan.title,
       titleAr: o.plan.titleAr,
-      amount: o.plan.txType === "income" ? o.plannedAmount : -o.plannedAmount,
+      amount: billEffect(o),
       account: o.account ?? o.plan.account,
       area: o.area ?? o.plan.area,
+      category: o.category ?? o.plan.category,
       href: `/plans/${o.planId}/edit`,
     }));
 
@@ -242,8 +261,9 @@ export async function getJourney(
   /** What an entry did to the counted total. Between two of your own: nothing. */
   const effect = (tx: (typeof recorded)[number]) => {
     const incoming = tx.type === "income" || tx.type === "adjustment";
-    const own = counted.has(tx.accountId) ? (incoming ? tx.amount : -tx.amount) : 0;
-    const other = tx.type === "transfer" && tx.toAccountId && counted.has(tx.toAccountId) ? tx.amount : 0;
+    const has = (id: string) => counted.has(id) && !cards.has(id);
+    const own = has(tx.accountId) ? (incoming ? tx.amount : -tx.amount) : 0;
+    const other = tx.type === "transfer" && tx.toAccountId && has(tx.toAccountId) ? tx.amount : 0;
     return own + other;
   };
 

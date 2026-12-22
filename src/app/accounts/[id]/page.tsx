@@ -22,7 +22,8 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
     getAccountOverview(workspace.id, workspace.monthStartDay),
     getFilteredTransactions({
       workspaceId: workspace.id,
-      OR: [{ accountId: id }, { toAccountId: id }],
+      // On a card, also the payments made for it from the bank.
+      OR: [{ accountId: id }, { toAccountId: id }, { plan: { accountId: id, account: { type: "card" } } }],
     }),
     getDueOccurrences(workspace.id, horizonForCycles(workspace.monthStartDay, 3), 500),
     getOpenDebts(workspace.id, { accountId: id }),

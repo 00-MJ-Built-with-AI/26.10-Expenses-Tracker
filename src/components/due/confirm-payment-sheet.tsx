@@ -5,9 +5,12 @@ import { useRouter } from "next/navigation";
 
 import { Sheet } from "@/components/ui/sheet";
 import { DateField } from "@/components/ui/date-field";
+import { EntryPickers } from "@/components/ui/entry-pickers";
+import { usePickerData } from "@/components/quick-add/quick-add-provider";
 import { confirmOccurrence, skipOccurrence } from "@/app/actions/occurrences";
 import { useI18n } from "@/lib/i18n/provider";
-import { displayTitle } from "@/lib/display";
+import { paysFrom } from "@/lib/card";
+import { displayName, displayTitle } from "@/lib/display";
 import { parseAmount, toMajor } from "@/lib/money";
 import { today } from "@/lib/dates";
 import type { DueOccurrence } from "@/lib/queries";
@@ -37,6 +40,12 @@ export function ConfirmPaymentSheet({
   // paid three days late left the account three days late.
   const [date, setDate] = useState(today());
 
+  // On a card, the card isn't what pays: the money leaves the account behind it.
+  const data = usePickerData();
+  const on = occurrence?.account ?? occurrence?.plan.account ?? null;
+  const card = data.accounts.find((account) => account.id === on?.id && account.type === "card") ?? null;
+  const [payer, setPayer] = useState<string | null>(() => (on ? paysFrom(on.id, data.accounts) : null));
+
   if (!occurrence) return null;
 
   const minor = parseAmount(amount, currency) ?? 0;
@@ -55,6 +64,7 @@ export function ConfirmPaymentSheet({
         occurrenceId: occurrence.id,
         amount: minor,
         date,
+        accountId: card ? payer : null,
       });
       if (!result.ok) {
         setError(result.error);
@@ -113,6 +123,21 @@ export function ConfirmPaymentSheet({
           <span className="label">{t.common.date}</span>
           <DateField value={date} onChange={setDate} variant="field" />
         </div>
+
+        {card && (
+          <div>
+            <EntryPickers
+              data={{ ...data, accounts: data.accounts.filter((account) => account.type !== "card") }}
+              kind="expense"
+              account={{ title: t.quickAdd.payment, value: payer, onChange: setPayer }}
+            />
+            {occurrence.plan.kind === "installment" && (
+              <p className="mt-2 text-xs text-muted">
+                {t.accounts.freesHint(money(minor, { currency }), displayName(card, locale))}
+              </p>
+            )}
+          </div>
+        )}
 
         {error && <p className="rounded-xl bg-expense-soft px-3 py-2 text-sm text-expense">{error}</p>}
 

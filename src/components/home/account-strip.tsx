@@ -78,8 +78,8 @@ export function AccountStrip({
                   account.balance < 0 ? "text-expense" : "text-ink",
                 )}
               >
-                {money(account.balance, { currency: account.currency, showCurrency: false })}
-                <span className="ms-1 text-xs font-normal text-muted">{account.currency}</span>
+                {money(card ? card.owed : account.balance, { currency: account.currency, showCurrency: false })}
+                <span className="ms-1 text-xs font-normal text-muted">{card ? t.accounts.owed : account.currency}</span>
               </div>
 
               {available !== null && (
@@ -90,6 +90,7 @@ export function AccountStrip({
                   {t.accounts.left}
                 </div>
               )}
+              {!account.includeInTotals && <div className="text-[11px] text-muted">{t.accounts.notCounted}</div>}
             </Link>
           );
         })}

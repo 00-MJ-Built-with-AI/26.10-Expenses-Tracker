@@ -338,7 +338,7 @@ const VISIBLE: Partial<Record<TrackedEntity, string[]>> = {
     "personId", "direction", "amount", "settledAmount", "date", "dueDate", "settledDate",
     "accountId", "areaId", "note",
   ],
-  Account: ["name", "shortName", "openingBalance", "creditLimit", "statementDay", "dueDay", "archived"],
+  Account: ["name", "shortName", "openingBalance", "creditLimit", "statementDay", "dueDay", "payFromAccountId", "archived"],
   Area: ["name", "archived"],
   Category: ["name", "parentId", "archived"],
   Person: ["name", "phone"],
@@ -353,6 +353,7 @@ const DATES = new Set(["date", "dueDate", "settledDate", "startDate", "endDate"]
 const REFERENCES: Record<string, TrackedEntity> = {
   accountId: "Account",
   toAccountId: "Account",
+  payFromAccountId: "Account",
   categoryId: "Category",
   parentId: "Category",
   areaId: "Area",

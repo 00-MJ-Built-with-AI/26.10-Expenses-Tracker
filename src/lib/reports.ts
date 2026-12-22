@@ -7,6 +7,7 @@
  */
 
 import { db } from "./db";
+import { LOOSE_ON_CARD } from "./card";
 import type { PlainDate } from "./dates";
 
 export type BreakdownSlice = {
@@ -33,7 +34,7 @@ export async function getCategoryBreakdown(
 ): Promise<{ slices: BreakdownSlice[]; total: number }> {
   const rows = await db.transaction.groupBy({
     by: ["categoryId"],
-    where: { workspaceId, type: "expense", date: { gte: start, lte: end } },
+    where: { workspaceId, type: "expense", date: { gte: start, lte: end }, NOT: LOOSE_ON_CARD },
     _sum: { baseAmount: true },
   });
 
@@ -72,7 +73,7 @@ export async function getAreaBreakdown(
 ): Promise<{ slices: BreakdownSlice[]; total: number }> {
   const rows = await db.transaction.groupBy({
     by: ["areaId"],
-    where: { workspaceId, type: "expense", date: { gte: start, lte: end } },
+    where: { workspaceId, type: "expense", date: { gte: start, lte: end }, NOT: LOOSE_ON_CARD },
     _sum: { baseAmount: true },
   });
 
@@ -138,16 +139,16 @@ export async function getBudgetProgress(
   const [byCategory, byArea, totalRow] = await Promise.all([
     db.transaction.groupBy({
       by: ["categoryId"],
-      where: { workspaceId, type: "expense", date: { gte: start, lte: end } },
+      where: { workspaceId, type: "expense", date: { gte: start, lte: end }, NOT: LOOSE_ON_CARD },
       _sum: { baseAmount: true },
     }),
     db.transaction.groupBy({
       by: ["areaId"],
-      where: { workspaceId, type: "expense", date: { gte: start, lte: end } },
+      where: { workspaceId, type: "expense", date: { gte: start, lte: end }, NOT: LOOSE_ON_CARD },
       _sum: { baseAmount: true },
     }),
     db.transaction.aggregate({
-      where: { workspaceId, type: "expense", date: { gte: start, lte: end } },
+      where: { workspaceId, type: "expense", date: { gte: start, lte: end }, NOT: LOOSE_ON_CARD },
       _sum: { baseAmount: true },
     }),
   ]);
