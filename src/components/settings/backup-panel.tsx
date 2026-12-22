@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Loader2, Upload } from "lucide-react";
 
@@ -18,7 +18,7 @@ import { useI18n } from "@/lib/i18n/provider";
  * the difference between "the file was wrong" and "the file was wrong and the
  * data is gone". If that copy can't be saved, the restore doesn't run.
  */
-export function BackupPanel({ isOwner }: { isOwner: boolean }) {
+export function BackupPanel({ isOwner, children }: { isOwner: boolean; children?: ReactNode }) {
   const { t } = useI18n();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +115,8 @@ export function BackupPanel({ isOwner }: { isOwner: boolean }) {
           <div className="font-medium">{t.backup.title}</div>
           <p className="text-xs text-muted">{t.backup.subtitle}</p>
         </div>
+
+        {children}
 
         <a href="/api/backup" download className="btn-ghost justify-start text-sm">
           <Download className="size-4" />

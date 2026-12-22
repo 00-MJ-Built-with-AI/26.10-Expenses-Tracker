@@ -90,7 +90,7 @@ async function main() {
     }
 
     const settings = await db.workspace.findUniqueOrThrow({ where: { id: target } });
-    const same = (["name", "currency", "locale", "monthStartDay", "horizonMonths"] as const).every((k) => settings[k] === workspace[k]);
+    const same = (["name", "currency", "locale", "monthStartDay", "horizonMonths", "everydaySpending"] as const).every((k) => settings[k] === workspace[k]);
     const area = settings.defaultAreaId === (workspace.defaultAreaId ? ids.get(workspace.defaultAreaId) : null);
     if (!same || !area) failed += 1;
     console.log(`  ${same && area ? "ok  " : "FAIL"} settings`);

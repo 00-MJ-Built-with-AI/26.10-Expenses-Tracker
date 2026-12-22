@@ -50,6 +50,7 @@ export type BackupFile = {
     horizonMonths: number;
     /** Absent from older files. */
     defaultAreaId?: string | null;
+    everydaySpending?: number;
   };
   areas: Row[];
   categories: Row[];
@@ -141,6 +142,7 @@ export async function buildBackup(workspaceId: string): Promise<BackupFile> {
       monthStartDay: workspace.monthStartDay,
       horizonMonths: workspace.horizonMonths,
       defaultAreaId: workspace.defaultAreaId,
+      everydaySpending: workspace.everydaySpending,
     },
     areas: areas.map(clean),
     categories: categories.map(clean),
@@ -298,6 +300,7 @@ async function write(
       monthStartDay: backup.workspace.monthStartDay,
       horizonMonths: backup.workspace.horizonMonths,
       defaultAreaId: remap(backup.workspace.defaultAreaId),
+      everydaySpending: backup.workspace.everydaySpending ?? 0,
     },
   });
 

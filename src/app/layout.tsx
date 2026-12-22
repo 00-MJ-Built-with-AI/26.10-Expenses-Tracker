@@ -14,6 +14,8 @@ import { dir, getDictionary } from "@/lib/i18n";
 import { getDebtsDueCount, getDueNowCount, getPickerData } from "@/lib/queries";
 import { getContextOrNull, getLocale } from "@/lib/workspace";
 import { db } from "@/lib/db";
+import { getBackupStatus } from "@/lib/auto-backup";
+import { formatSaved } from "@/lib/backup-name";
 import { clampNavWidth, NAV_ORDER_COOKIE, NAV_WIDTH_COOKIE, parseNavOrder } from "@/lib/nav";
 
 const inter = Inter({
@@ -114,6 +116,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     reorder: t.settings.reorderHint,
   };
 
+  // Said where it's seen every day: a backup that quietly stopped is the kind
+  // of thing you find out about on the day you need it.
+  const backup = workspace.backupFolder ? getBackupStatus(workspace.id) : null;
+  const backupNote = backup?.error
+    ? { text: t.backup.navFailed, bad: true }
+    : backup?.at
+      ? { text: formatSaved(backup.at, locale), bad: false }
+      : null;
+
   return shell(
     <I18nProvider locale={locale} currency={workspace.currency}>
       <QuickAddProvider data={pickerData}>
@@ -130,6 +141,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           lastChangeId={latest?.id ?? null}
           initialOrder={parseNavOrder(store.get(NAV_ORDER_COOKIE)?.value)}
           initialWidth={navWidth}
+          backupNote={backupNote}
         />
 
         <div className="lg:ps-[var(--nav-w)]">

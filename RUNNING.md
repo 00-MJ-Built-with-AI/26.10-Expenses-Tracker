@@ -48,37 +48,33 @@ Settings → System → Power for the sleep timeout.
 
 ---
 
-## Starting automatically when Windows boots
-
-### The simple way: Task Scheduler
-
-1. Open **Task Scheduler** → **Create Task** (not "Basic Task")
-2. **General**: name it `Masareef`, tick **Run whether user is logged on or not**
-3. **Triggers** → New → **At startup**
-4. **Actions** → New →
-   - Program: `C:\Program Files\nodejs\npm.cmd`
-   - Arguments: `run start:lan`
-   - Start in: `C:\Users\Jouza\Claude-Code\expense-app`
-5. **Settings**: tick **If the task fails, restart every** 1 minute
-
-No extra software, survives reboots, and runs before you log in.
-
-### The better way if you want restarts and logs: PM2
+## Starting with Windows
 
 ```bash
-npm install -g pm2 pm2-windows-startup
+npm run app:with-windows
+```
+
+Run it once. From then on Masareef starts, with no window, when you sign in to
+Windows, and opens in your browser. If it crashes it starts again by itself.
+
+It's an ordinary shortcut in your Startup folder. Switch it off in **Task Manager
+→ Startup apps**, or remove it with
+`npm run app:with-windows -- -Remove`. To keep the app starting but not open the
+browser, delete `--open` from the shortcut's target.
+
+It runs when you sign in rather than when the PC boots because Google Drive's
+folder, where the daily backup goes, only exists once you're signed in.
+
+```bash
+npm run app:stop
 ```
 
 ```bash
-pm2 start npm --name masareef -- run start:lan
+npm run app:start
 ```
 
-```bash
-pm2 save && pm2-startup install
-```
-
-PM2 restarts the app if it crashes, keeps logs (`pm2 logs masareef`), and brings
-it back after a reboot. `pm2 status` shows whether it's alive.
+After changing the code: stop, `npm run build`, start. What it's doing is written
+to `logs/app.log`.
 
 ---
 
@@ -103,7 +99,13 @@ the whole internet behind one password.
 
 ## Backups
 
-Whichever way you run it, take backups: **Settings → Backup → Download backup**
-gives you a single file containing everything, receipts included. The database is
-also just one file — `dev.db` — so copying it somewhere safe is a complete
-snapshot.
+**Settings → Backup → Daily backup** saves a copy into a folder every day while
+the app is running, and keeps the last 30 days. Choose a folder that Google Drive
+or OneDrive keeps in sync and the copies survive this PC. Today's file is
+refreshed, at most once an hour, when something changed. If a backup fails, the
+menu says so in red under "Save backup".
+
+The folder is a setting of this PC, so it isn't part of a backup file. The files
+hold all your finances in plain text: keep the folder private.
+
+**Download backup** gives you the same single file by hand, receipts included.

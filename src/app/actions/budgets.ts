@@ -71,3 +71,40 @@ export async function removeBudget(id: string): Promise<ActionResult> {
     return { ok: true, data: undefined };
   });
 }
+
+const limitsSchema = z
+  .array(z.object({ categoryId: z.string().min(1), amount: z.number().int().min(0).max(MAX_MINOR) }))
+  .min(1)
+  .max(500);
+
+/** Monthly limits for several categories in one go. Zero takes one off. */
+export async function saveCategoryLimits(raw: unknown): Promise<ActionResult> {
+  return tracked<ActionResult>("update", "Budget", async () => {
+    const parsed = limitsSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false, error: "Invalid input" };
+
+    const { workspace } = await requireWrite();
+    const ids = parsed.data.map((limit) => limit.categoryId);
+    const [known, existing] = await Promise.all([
+      db.category.count({ where: { workspaceId: workspace.id, id: { in: ids } } }),
+      db.budget.findMany({ where: { workspaceId: workspace.id, scope: "category", archived: false, categoryId: { in: ids } } }),
+    ]);
+    if (known !== new Set(ids).size) return { ok: false, error: "Category not found." };
+
+    await db.$transaction(async (tx) => {
+      for (const { categoryId, amount } of parsed.data) {
+        const mine = { id: { in: existing.filter((b) => b.categoryId === categoryId).map((b) => b.id) } };
+        if (amount === 0) await tx.budget.deleteMany({ where: mine });
+        else if (mine.id.in.length > 0) await tx.budget.updateMany({ where: mine, data: { amount } });
+        else {
+          await tx.budget.create({
+            data: { workspaceId: workspace.id, scope: "category", categoryId, amount, period: "monthly", currency: workspace.currency },
+          });
+        }
+      }
+    });
+
+    revalidatePath("/", "layout");
+    return { ok: true, data: undefined };
+  });
+}

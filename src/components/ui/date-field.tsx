@@ -28,6 +28,7 @@ export function DateField({
   variant = "chip",
   label,
   placeholder,
+  brief = false,
   className,
 }: {
   /** Null means no date is set — the trigger then shows `placeholder`. */
@@ -44,6 +45,8 @@ export function DateField({
   label?: string;
   /** Shown in place of a date when `value` is null. */
   placeholder?: string;
+  /** In a narrow `field`: "Today" on its own instead of beside the date. */
+  brief?: boolean;
   className?: string;
 }) {
   const { t, locale, dir, date: formatDate } = useI18n();
@@ -65,7 +68,9 @@ export function DateField({
     value === null
       ? (placeholder ?? t.common.date)
       : variant === "field"
-        ? `${formatDate(value, "medium")}${friendly ? ` · ${friendly}` : ""}`
+        ? brief
+          ? (friendly ?? formatDate(value, "medium"))
+          : `${formatDate(value, "medium")}${friendly ? ` · ${friendly}` : ""}`
         : (friendly ?? formatDate(value, "short"));
 
   const choose = (next: PlainDate) => {

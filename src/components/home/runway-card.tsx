@@ -19,7 +19,7 @@ import type { Journey } from "@/lib/journey-walk";
 export function RunwayCard({
   journey,
 }: {
-  journey: Pick<Journey, "balance" | "runsOutOn" | "lowest" | "until" | "today">;
+  journey: Pick<Journey, "balance" | "everyday" | "runsOutOn" | "lowest" | "until" | "today">;
 }) {
   const { t, money, date: formatDate } = useI18n();
 
@@ -124,7 +124,7 @@ export function RunwayCard({
       )}
 
       <p className="mt-2 text-[11px] leading-snug text-muted">
-        {t.reports.scheduledOnly}
+        {journey.everyday > 0 ? t.reports.withEveryday(money(journey.everyday)) : t.reports.scheduledOnly}
       </p>
     </Link>
   );

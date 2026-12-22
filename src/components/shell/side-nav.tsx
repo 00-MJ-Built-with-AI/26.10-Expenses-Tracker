@@ -55,6 +55,7 @@ export function SideNav({
   lastChangeId,
   initialOrder,
   initialWidth,
+  backupNote,
 }: {
   labels: SideNavLabels;
   dueCount?: number;
@@ -63,6 +64,8 @@ export function SideNav({
   lastChangeId: string | null;
   initialOrder: NavId[];
   initialWidth: number;
+  /** When the daily backup last ran, or that it failed. Null when it's off. */
+  backupNote: { text: string; bad: boolean } | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -171,7 +174,7 @@ export function SideNav({
 
       {/* The two things worth reaching from anywhere. */}
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3">
-        <Shortcut href="/api/backup" icon={<Download className="size-5 shrink-0" />} label={labels.saveBackup} iconsOnly={iconsOnly} />
+        <Shortcut href="/api/backup" icon={<Download className="size-5 shrink-0" />} label={labels.saveBackup} iconsOnly={iconsOnly} note={backupNote} />
         <Shortcut
           icon={<Undo2 className="size-5 shrink-0" />}
           label={labels.undoLast}
@@ -227,6 +230,7 @@ function Shortcut({
   href,
   onClick,
   disabled,
+  note,
 }: {
   icon: ReactNode;
   label: string;
@@ -235,19 +239,27 @@ function Shortcut({
   href?: string;
   onClick?: () => void;
   disabled?: boolean;
+  /** A second, smaller line. */
+  note?: { text: string; bad: boolean } | null;
 }) {
   const className = cn(
-    "flex w-full items-center gap-3 rounded-xl py-2 text-sm text-muted transition hover:bg-surface2 hover:text-ink disabled:opacity-40",
+    "relative flex w-full items-center gap-3 rounded-xl py-2 text-sm text-muted transition hover:bg-surface2 hover:text-ink disabled:opacity-40",
     iconsOnly ? "justify-center px-0" : "px-3",
   );
   const body = (
     <>
       {icon}
-      {!iconsOnly && <span className="min-w-0 truncate">{label}</span>}
+      {!iconsOnly && (
+        <span className="min-w-0 text-start">
+          <span className="block truncate">{label}</span>
+          {note && <span className={cn("block truncate text-[11px]", note.bad ? "text-expense" : "text-muted")}>{note.text}</span>}
+        </span>
+      )}
+      {iconsOnly && note?.bad && <span className="absolute end-1 top-1 size-2 rounded-full bg-expense" />}
     </>
   );
   return href ? (
-    <a href={href} download title={label} aria-label={label} className={className}>
+    <a href={href} download title={note ? `${label} · ${note.text}` : label} aria-label={label} className={className}>
       {body}
     </a>
   ) : (

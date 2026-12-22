@@ -60,6 +60,12 @@ model Workspace {
   /// Area pre-selected on every new entry. Null = whichever was used last.
   /// Not a relation: an area that has since been deleted simply stops matching.
   defaultAreaId String?
+  /// What a month of groceries, fuel and the like costs, in minor units. The
+  /// forecast takes it off every month ahead. 0 = leave it out.
+  everydaySpending Int @default(0)
+  /// Folder on this computer that gets a backup every day. Null = off. Belongs
+  /// to the machine rather than the data, so it isn't part of a backup file.
+  backupFolder  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -3,8 +3,9 @@
  * rerun it as you type, and it can be checked against arithmetic done by hand.
  */
 
-import { addDays, addMonths, cycleRange, monthWithAnchorDay, parts, type PlainDate } from "./dates";
+import { addDays, addMonths, cycleRange, daysBetween, max, monthWithAnchorDay, parts, type PlainDate } from "./dates";
 
+import { splitEvenly } from "./money";
 import type { PlanSpan } from "./installments";
 
 type Tag = { name: string; nameAr: string | null; color: string };
@@ -15,8 +16,11 @@ export type JourneyEvent = {
   date: PlainDate;
   /** The day it was actually due, when that has passed. */
   lateSince: PlainDate | null;
-  /** "test" is money that isn't real: the income being tried out on Overview. */
-  kind: "bill" | "debt" | "test";
+  /**
+   * "test" is money that isn't real: the income or purchase being tried out on
+   * Overview. "everyday" is the monthly estimate for groceries and the like.
+   */
+  kind: "bill" | "debt" | "test" | "everyday";
   title: string;
   titleAr: string | null;
   /** Minor units. Negative is money out. */
@@ -49,6 +53,8 @@ export type JourneyPoint = { date: PlainDate; balance: number; withoutDebts: num
 export type Journey = {
   today: PlainDate;
   balance: number;
+  /** What a month of day-to-day spending is taken to cost. 0 = not counted. */
+  everyday: number;
   until: PlainDate;
   months: JourneyMonth[];
   /** The line: one point per day on which something changes, plus both ends. */
@@ -151,10 +157,12 @@ export function walk({
 export const MAX_MONTHS = 48;
 
 /** Everything a journey is worked out from, before choosing how far to look. */
-export type JourneyBase = Pick<Journey, "today" | "balance" | "past" | "undated"> & {
+export type JourneyBase = Pick<Journey, "today" | "balance" | "everyday" | "past" | "undated"> & {
   movements: Movement[];
   monthSoFar: { in: number; out: number };
   monthStartDay: number;
+  /** One whole unit of the currency, in minor units: 1000 for JOD. */
+  unit: number;
 };
 
 /** Last day of a look ahead of so many months, this one included. */
@@ -164,12 +172,65 @@ export function lastDay(from: PlainDate, monthStartDay: number, months: number):
 }
 
 export function buildJourney(base: JourneyBase, months: number, extra: Movement[] = []): Journey {
-  const { today, balance, past, undated, movements, monthSoFar, monthStartDay } = base;
+  const { today, balance, everyday, past, undated, movements, monthSoFar, monthStartDay, unit } = base;
   const until = lastDay(today, monthStartDay, months);
+  const all = [...movements, ...everydayMovements(everyday, today, until, monthStartDay, unit), ...extra];
   return {
-    today, balance, past, undated, until,
-    ...walk({ balance, movements: [...movements, ...extra], from: today, until, monthStartDay, monthSoFar }),
+    today, balance, everyday, past, undated, until,
+    ...walk({ balance, movements: all, from: today, until, monthStartDay, monthSoFar }),
   };
+}
+
+/**
+ * Day-to-day spending, taken off about once a week rather than in one lump, so
+ * the day the money runs out isn't thrown off by up to a month. Each month adds
+ * up to exactly `monthly`; the current one only pays for the days it has left.
+ */
+export function everydayMovements(
+  monthly: number,
+  from: PlainDate,
+  until: PlainDate,
+  monthStartDay: number,
+  unit = 1,
+): Movement[] {
+  if (monthly <= 0) return [];
+  const out: Movement[] = [];
+  for (let { start } = cycleRange(from, monthStartDay); start <= until; ) {
+    const { end } = cycleRange(start, monthStartDay);
+    const length = daysBetween(start, end) + 1;
+    // Today's shopping is already in the balance, or about to be.
+    const before = start <= from ? daysBetween(start, from) + 1 : 0;
+    // In whole units: an estimate with fils on it only looks exact.
+    const cost = (day: number) => (day === length ? monthly : Math.round((monthly * day) / length / unit) * unit);
+    let paid = cost(before);
+    for (const day of [7, 14, 21, length]) {
+      if (day <= before) continue;
+      const due = addDays(start, day - 1);
+      out.push({
+        key: `everyday:${due}`, due, kind: "everyday", title: "Everyday spending", titleAr: "مصاريف يومية",
+        amount: paid - cost(day), account: null, area: null, href: "",
+      });
+      paid = cost(day);
+    }
+    start = addDays(end, 1);
+  }
+  return out;
+}
+
+/** Something you might buy: all at once, or in equal months from `first`. */
+export function purchaseMovements(
+  { price, parts: count, first }: { price: number; parts: number; first: PlainDate },
+  from: PlainDate,
+  title: string,
+): Movement[] {
+  if (price <= 0) return [];
+  const start = max(first, from);
+  const amounts = splitEvenly(price, count);
+  return monthlyDates(parts(start).day, start, addMonths(start, count - 1)).map((due, i) => ({
+    key: `buy:${i}`, due, kind: "test", title: count > 1 ? `${title} ${i + 1}/${count}` : title, titleAr: null,
+    amount: -amounts[i],
+    account: null, area: null, href: "",
+  }));
 }
 
 /** The same day of every month from `from` to `until`; the 31st falls on the last day of a shorter month. */

@@ -7,12 +7,16 @@
  */
 
 import { formatMoney, parseAmount, splitEvenly, toMinor, convert } from "../src/lib/money";
-import { cycleRange, addMonths, monthWithAnchorDay } from "../src/lib/dates";
+import { addDays, cycleRange, addMonths, monthWithAnchorDay } from "../src/lib/dates";
 import { generateOccurrences, describeRule, occurrencesPerYear } from "../src/lib/recurrence";
-import { monthlyDates, neededPerPayment, walk, type Movement } from "../src/lib/journey-walk";
+import {
+  buildJourney, everydayMovements, monthlyDates, neededPerPayment, purchaseMovements, walk, type Movement,
+} from "../src/lib/journey-walk";
+import { formatPurchase, parsePurchase } from "../src/lib/overview-prefs";
+import { groupEntries, type LooseEntry } from "../src/lib/categorise-group";
 import { parseNavOrder } from "../src/lib/nav";
 import { cardBalance, cardFigures, paysFrom } from "../src/lib/card";
-import { backupFileName } from "../src/lib/backup-name";
+import { backupFileName, DAILY_LABEL, dayOfBackup, filesToDrop } from "../src/lib/backup-name";
 import { computeInstallment, buildSchedule, installmentPosition, planEnd, planSpans } from "../src/lib/installments";
 
 let passed = 0;
@@ -226,6 +230,62 @@ const pay = monthlyDates(1, "2026-12-22", "2027-03-31");
 const least = neededPerPayment(walk({ balance: 200, from: "2026-12-22", until: "2027-03-31", movements: bills }).points, pay).amount;
 const withIncome = (amount: number) => walk({ balance: 200, from: "2026-12-22", until: "2027-03-31", movements: [...bills, ...pay.map((due) => move(`t${due}`, due, amount))] }).runsOutOn;
 check("the amount it asks for is enough, and one less isn't", [withIncome(least), withIncome(least - 1)], [null, "2027-03-10"]);
+
+console.log("\nEveryday spending in the forecast");
+const drip = everydayMovements(300_000, "2026-12-22", "2027-02-28", 1);
+const inMonth = (key: string) => drip.filter((m) => m.due.startsWith(key)).reduce((sum, m) => sum + m.amount, 0);
+check("a whole month takes exactly the amount", [inMonth("2027-01"), inMonth("2027-02")], [-300_000, -300_000]);
+check("this month only the 9 days left of 31", inMonth("2026-12"), -Math.round((300_000 * 9) / 31));
+check("nothing before today, nothing past the end", [drip[0].due > "2026-12-22", drip.at(-1)!.due], [true, "2027-02-28"]);
+check("about once a week", drip.filter((m) => m.due.startsWith("2027-01")).map((m) => m.due), ["2027-01-07", "2027-01-14", "2027-01-21", "2027-01-31"]);
+check("on the last day of a month nothing is left of it", everydayMovements(300_000, "2026-12-31", "2027-01-31", 1)[0].due, "2027-01-07");
+const salary = everydayMovements(100_001, "2026-12-26", "2027-02-24", 25);
+check("a salary-day month adds up too", salary.filter((m) => m.due > "2027-01-24").reduce((sum, m) => sum + m.amount, 0), -100_001);
+const whole = everydayMovements(400_000, "2026-12-23", "2027-01-31", 1, 1000);
+check("in whole units, and still exact over a month", [whole.every((m) => m.amount % 1000 === 0), whole.filter((m) => m.due > "2027").reduce((sum, m) => sum + m.amount, 0)], [true, -400_000]);
+check("zero counts nothing", everydayMovements(0, "2026-12-22", "2027-02-28", 1), []);
+const plainBase = { today: "2026-12-22", balance: 1000, past: [], undated: { owe: 0, owed: 0, count: 0 }, movements: [], monthSoFar: { in: 0, out: 0 }, monthStartDay: 1, unit: 1 };
+check("money that lasts forever runs out once you eat", [buildJourney({ ...plainBase, everyday: 0 }, 12).runsOutOn, buildJourney({ ...plainBase, everyday: 500 }, 12).runsOutOn], [null, "2027-02-21"]);
+
+console.log("\nCan I afford this");
+const split = purchaseMovements({ price: 1000, parts: 3, first: "2027-01-31" }, "2026-12-22", "TV");
+check("three months, on the last day of a short one", split.map((m) => m.due), ["2027-01-31", "2027-02-28", "2027-03-31"]);
+check("adds up to the price", split.map((m) => m.amount), [-333, -333, -334]);
+check("all at once is one payment", purchaseMovements({ price: 1000, parts: 1, first: "2027-01-31" }, "2026-12-22", "TV").map((m) => [m.due, m.amount]), [["2027-01-31", -1000]]);
+check("a day that has gone means today", purchaseMovements({ price: 5, parts: 1, first: "2026-01-01" }, "2026-12-22", "TV")[0].due, "2026-12-22");
+check("48 months is 48 payments", purchaseMovements({ price: 4800, parts: 48, first: "2026-12-31" }, "2026-12-22", "TV").length, 48);
+check("the test survives its cookie", parsePurchase(formatPurchase({ price: 1000, parts: 12, first: "2027-01-31" })), { price: 1000, parts: 12, first: "2027-01-31" });
+check("and a broken one is ignored", parsePurchase("x_5_never"), { price: 0, parts: 1, first: null });
+
+console.log("\nEntries without a category");
+const loose = (id: string, over: Partial<LooseEntry> = {}): LooseEntry => ({
+  id, type: "expense", date: "2026-12-10", baseAmount: 100, payee: null, note: null, planId: null, plan: null,
+  account: { name: "Cash", nameAr: null }, area: null, ...over,
+});
+const phone = { planId: "p", plan: { title: "Phone", titleAr: null, categoryId: "mobile" } };
+const gathered = groupEntries(
+  [
+    loose("1", { ...phone, date: "2026-12-28" }), loose("2", { ...phone, date: "2026-11-28" }),
+    loose("3", { payee: "Shop" }), loose("4", { payee: " shop " }), loose("5", { payee: "Shop", type: "income" }),
+    loose("6", { baseAmount: 900 }), loose("7"),
+  ],
+  new Map([["expense:shop", "food"], ["income:shop", "gone"]]),
+  new Set(["mobile", "food"]),
+);
+check("one plan is one row, one name is one row, the nameless stay apart", gathered.map((g) => g.ids.join("")).sort(), ["12", "34", "5", "6", "7"]);
+check("biggest first", gathered[0].ids, ["6"]);
+const phones = gathered.find((g) => g.key === "p")!;
+check("a plan suggests its own category, and shows its dates", [phones.suggestion, phones.from, phones.to, phones.total], ["mobile", "2026-11-28", "2026-12-28", 200]);
+check("a name suggests what it was last time", gathered.find((g) => g.ids[0] === "3")!.suggestion, "food");
+check("never a category that's gone", gathered.find((g) => g.ids[0] === "5")!.suggestion, null);
+
+console.log("\nDaily backup files");
+const daily = (day: string, time = "10-00") => `Expenses Backup (daily) - ${day} Tuesday ${time}.json`;
+check("a name the app gives is one it knows", dayOfBackup(backupFileName(new Date(2026, 11, 22, 15, 4), DAILY_LABEL)), "2026-12-22");
+check("only the day's last one stays", filesToDrop([daily("2026-12-22", "09-00"), daily("2026-12-22", "15-00"), daily("2026-12-21")]), [daily("2026-12-22", "09-00")]);
+const many = Array.from({ length: 33 }, (_, i) => daily(addDays("2026-11-01", i)));
+check("30 days are kept, the oldest go", filesToDrop(many).sort(), many.slice(0, 3));
+check("nothing else is ever touched", filesToDrop([...many.slice(3), "Expenses Backup - 2020-01-01 Monday 10-00.json", "taxes.xlsx", "Expenses Backup (daily) - notes.json", `${daily("2020-01-01")}.part`]), []);
 
 console.log("\nCredit cards — owed is what's left on the plans inside");
 const visa = (left: number, opening = 0) => cardFigures({ type: "card", creditLimit: 1500_000, balance: cardBalance(opening, left) });

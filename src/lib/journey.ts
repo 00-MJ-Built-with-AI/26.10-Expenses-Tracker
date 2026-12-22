@@ -6,14 +6,16 @@
  * falls. Every other forecast in the app is read off this one walk, so Home,
  * Reports and Overview can never disagree about the same future.
  *
- * Day-to-day spending isn't guessed at. The real figure on any date will be
- * this one less whatever is spent in between.
+ * Day-to-day spending counts only as the monthly figure you give it. Left at
+ * zero, the real balance on any date will be this one less whatever is spent in
+ * between.
  */
 
 import { db } from "./db";
 import { addDays, addMonths, cycleRange, today } from "./dates";
 import { getAccountBalances, getPlanSpans } from "./queries";
 import { paysFrom } from "./card";
+import { toMinor } from "./money";
 import { generateOccurrences } from "./recurrence";
 import { ruleFromPlan } from "./plans/service";
 import { buildJourney, lastDay, type Journey, type JourneyBase, type Movement } from "./journey-walk";
@@ -36,7 +38,7 @@ export async function getJourneyBase(
   const until = lastDay(now, monthStartDay, months);
   const pastFrom = addMonths(thisMonth, -PAST_MONTHS);
 
-  const [accounts, occurrences, debts, recorded, openEnded] = await Promise.all([
+  const [accounts, occurrences, debts, recorded, openEnded, { everydaySpending, currency }] = await Promise.all([
     getAccountBalances(workspaceId, { includeArchived: true }),
     db.occurrence.findMany({
       where: { workspaceId, status: "due", dueDate: { lte: until }, plan: { status: "active" } },
@@ -75,6 +77,7 @@ export async function getJourneyBase(
         occurrences: { select: { dueDate: true }, orderBy: { dueDate: "desc" }, take: 1 },
       },
     }),
+    db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { everydaySpending: true, currency: true } }),
   ]);
 
   // Exactly the accounts Home adds up, so the line starts at Home's total.
@@ -187,11 +190,46 @@ export async function getJourneyBase(
   return {
     today: now,
     balance,
+    everyday: everydaySpending,
     monthStartDay,
+    unit: toMinor(1, currency),
     monthSoFar,
     movements: movements.filter((movement) => movement.amount !== 0),
     // Built as "balance until this day"; the line wants "balance from this day".
     past: past.reverse().map((p, i, all) => (i === 0 ? p : { ...p, date: addDays(all[i - 1].date, 1) })),
     undated,
   };
+}
+
+/** Fewer entries than this say nothing about a normal month. */
+const ENOUGH = 10;
+
+/**
+ * What a normal month of day-to-day spending has cost lately: up to three
+ * finished months, starting from the first one with anything in it. Plans and
+ * debts are already on the line by themselves. An entry with no category, name
+ * or note is a balance being corrected, not shopping.
+ */
+export async function getEverydayAverage(
+  workspaceId: string,
+  monthStartDay: number,
+): Promise<{ amount: number; months: number } | null> {
+  const { start: thisMonth } = cycleRange(today(), monthStartDay);
+  const from = cycleRange(addMonths(thisMonth, -3), monthStartDay).start;
+  const entries = await db.transaction.findMany({
+    where: {
+      workspaceId, type: "expense", planId: null, debtId: null, date: { gte: from, lt: thisMonth },
+      account: { type: { not: "card" } },
+      OR: [{ categoryId: { not: null } }, { payee: { not: null } }, { note: { not: null } }],
+    },
+    select: { date: true, baseAmount: true },
+    orderBy: { date: "asc" },
+  });
+  if (entries.length < ENOUGH) return null;
+
+  let months = 0;
+  for (let { start } = cycleRange(entries[0].date, monthStartDay); start < thisMonth; months += 1) {
+    start = addDays(cycleRange(start, monthStartDay).end, 1);
+  }
+  return { amount: Math.round(entries.reduce((sum, entry) => sum + entry.baseAmount, 0) / months), months };
 }

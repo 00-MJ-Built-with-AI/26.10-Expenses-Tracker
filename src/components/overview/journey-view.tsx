@@ -1,24 +1,26 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Infinity as Forever, ChevronDown, ChevronsDownUp, ChevronsUpDown, HandCoins } from "lucide-react";
+import { Infinity as Forever, ChevronDown, ChevronsDownUp, ChevronsUpDown, HandCoins, ShoppingBasket } from "lucide-react";
 
+import { updateWorkspace } from "@/app/actions/settings";
 import { CardColumns } from "@/components/ui/columns";
 import { JourneyChart } from "./journey-chart";
 import { MonthStrip } from "./month-strip";
-import { WhatIfPanel } from "./what-if";
+import { EverydayPanel, PurchasePanel, WhatIfPanel } from "./what-if";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
 import { addDays, type PlainDate } from "@/lib/dates";
 import { toMinor } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import {
-  buildJourney, lastDay, MAX_MONTHS, monthlyDates, neededPerPayment,
+  buildJourney, lastDay, MAX_MONTHS, monthlyDates, neededPerPayment, purchaseMovements,
   type JourneyBase, type JourneyEvent, type JourneyMonth, type Movement,
 } from "@/lib/journey-walk";
 import {
-  CLOSED_COOKIE, formatClosed, formatWhatIf, RANGES, WHAT_IF_COOKIE, type WhatIf,
+  CLOSED_COOKIE, formatClosed, formatPurchase, formatWhatIf, PURCHASE_COOKIE, RANGES, WHAT_IF_COOKIE,
+  type Purchase, type WhatIf,
 } from "@/lib/overview-prefs";
 
 /** The whole road ahead: a line to see its shape, and each month to see why. */
@@ -27,12 +29,17 @@ export function JourneyView({
   initialRange,
   initialClosed,
   initialWhatIf,
+  initialPurchase,
+  average,
   cards,
 }: {
   base: JourneyBase;
   initialRange: number;
   initialClosed: PlainDate[];
   initialWhatIf: WhatIf;
+  initialPurchase: Purchase;
+  /** What day-to-day spending has really cost lately, if that can be told. */
+  average: { amount: number; months: number } | null;
   cards: number;
 }) {
   const { t, money, currency, date: formatDate } = useI18n();
@@ -40,19 +47,29 @@ export function JourneyView({
   const [selected, setSelected] = useState<PlainDate | null>(null);
   const [closed, setClosed] = useState(() => new Set(initialClosed));
   const [whatIf, setWhatIf] = useState(initialWhatIf);
+  const [buy, setBuy] = useState(initialPurchase);
+  const [everyday, setEveryday] = useState(base.everyday);
+  const [notSaved, setNotSaved] = useState(false);
+  const saving = useRef(0);
   // Typing stays instant; four years of months catch up a moment later.
   const trying = useDeferredValue(whatIf);
-
-  const real = useMemo(() => buildJourney(base, range), [base, range]);
-  const realFar = useMemo(() => buildJourney(base, MAX_MONTHS), [base]);
+  const buying = useDeferredValue(buy);
+  const spending = useDeferredValue(everyday);
 
   const test = useMemo(() => {
+    const now = { ...base, everyday: spending };
     const farEnd = lastDay(base.today, base.monthStartDay, MAX_MONTHS);
+    const far = (extra: Movement[], from = now) => buildJourney(from, MAX_MONTHS, extra);
+    const purchase = purchaseMovements(
+      { price: buying.price, parts: buying.parts, first: buying.first ?? base.today }, base.today, t.overview.buyTitle,
+    );
+    const noIncome = far(purchase);
+
     const payDates = monthlyDates(trying.day, base.today, farEnd);
     const first =
       payDates.find((date) => trying.first !== null && date.slice(0, 7) >= trying.first) ??
       // Nothing chosen: the last payment that still arrives in time.
-      payDates.filter((date) => realFar.runsOutOn !== null && date <= realFar.runsOutOn).at(-1) ??
+      payDates.filter((date) => noIncome.runsOutOn !== null && date <= noIncome.runsOutOn).at(-1) ??
       payDates[0];
     const paid = payDates.filter((date) => date >= first);
     const income: Movement[] =
@@ -62,19 +79,25 @@ export function JourneyView({
             amount: trying.amount, account: null, area: null, href: "",
           }))
         : [];
-    const { amount, shortOn } = neededPerPayment(real.points, paid);
+    const { amount, shortOn } = neededPerPayment(buildJourney(now, range, purchase).points, paid);
     // A whole number is what anyone would ask for.
     const unit = toMinor(1, currency);
+    const extra = [...income, ...purchase];
+    const all = far(extra);
     return {
       payDates,
       first,
       shortOn,
       needed: Math.ceil(amount / unit) * unit,
-      journey: income.length ? buildJourney(base, range, income) : real,
-      runsOutOn: income.length ? buildJourney(base, MAX_MONTHS, income).runsOutOn : realFar.runsOutOn,
-      on: income.length > 0,
+      journey: buildJourney(now, range, extra),
+      /** The line without anything being tried, to compare with. */
+      plain: extra.length ? buildJourney(now, range).points : undefined,
+      all,
+      noIncome: noIncome.runsOutOn,
+      noPurchase: purchase.length ? far(income).runsOutOn : all.runsOutOn,
+      noEveryday: spending ? far(extra, { ...base, everyday: 0 }).runsOutOn : all.runsOutOn,
     };
-  }, [base, range, real, realFar, trying, t, currency]);
+  }, [base, range, trying, buying, spending, t, currency]);
 
   const { journey } = test;
   const { undated } = journey;
@@ -85,9 +108,24 @@ export function JourneyView({
     document.cookie = `${WHAT_IF_COOKIE}=${formatWhatIf(next)}; path=/; samesite=lax`;
   };
 
+  const changeBuy = (next: Purchase) => {
+    setBuy(next);
+    document.cookie = `${PURCHASE_COOKIE}=${formatPurchase(next)}; path=/; samesite=lax`;
+  };
+  // Unlike the two tests this one is kept: Home and Reports count it as well.
+  // Saved once the typing stops.
+  const changeEveryday = (next: number) => {
+    setEveryday(next);
+    window.clearTimeout(saving.current);
+    saving.current = window.setTimeout(async () => {
+      const result = await updateWorkspace({ everydaySpending: next }).catch(() => ({ ok: false }));
+      setNotSaved(!result.ok);
+    }, 700);
+  };
+
   const fold = (next: Set<PlainDate>) => {
     setClosed(next);
-    const known = realFar.months.map((month) => month.start).filter((start) => next.has(start));
+    const known = test.all.months.map((month) => month.start).filter((start) => next.has(start));
     document.cookie = `${CLOSED_COOKIE}=${formatClosed(known)}; path=/; max-age=31536000; samesite=lax`;
   };
   const toggle = (start: PlainDate) => {
@@ -106,7 +144,7 @@ export function JourneyView({
   // A day with nothing on it leads to the last thing that happened before it:
   // that's what explains the balance on that day.
   const jump = (date: PlainDate) => {
-    const days = journey.months.flatMap((month) => month.events.map((event) => ({ day: event.date, start: month.start })));
+    const days = journey.months.flatMap((month) => month.events.filter((event) => event.kind !== "everyday").map((event) => ({ day: event.date, start: month.start })));
     const target = days.filter(({ day }) => day <= date).at(-1) ?? days[0];
     if (!target) return;
     setSelected(target.day);
@@ -169,19 +207,37 @@ export function JourneyView({
         />
       </div>
 
-      <WhatIfPanel
-        value={whatIf}
-        onChange={changeWhatIf}
-        payDates={test.payDates}
-        first={test.first}
-        range={range}
-        needed={test.needed}
-        runsOutOn={test.runsOutOn}
-        shortOn={test.shortOn}
-        realRunsOutOn={realFar.runsOutOn}
-      />
+      <div className="grid gap-3 xl:grid-cols-3">
+        <EverydayPanel
+          value={everyday}
+          onChange={changeEveryday}
+          average={average}
+          runsOutOn={test.all.runsOutOn}
+          withoutRunsOutOn={test.noEveryday}
+          failed={notSaved}
+        />
+        <PurchasePanel
+          value={buy}
+          onChange={changeBuy}
+          today={base.today}
+          runsOutOn={test.all.runsOutOn}
+          withoutRunsOutOn={test.noPurchase}
+          lowest={test.all.lowest}
+        />
+        <WhatIfPanel
+          value={whatIf}
+          onChange={changeWhatIf}
+          payDates={test.payDates}
+          first={test.first}
+          range={range}
+          needed={test.needed}
+          runsOutOn={test.all.runsOutOn}
+          shortOn={test.shortOn}
+          withoutRunsOutOn={test.noIncome}
+        />
+      </div>
 
-      <JourneyChart journey={journey} baseline={test.on ? real.points : undefined} selected={selected} onSelect={jump} />
+      <JourneyChart journey={journey} baseline={test.plain} selected={selected} onSelect={jump} />
       <MonthStrip months={journey.months} flow onPick={pick} />
 
       {undated.count > 0 && (
@@ -277,6 +333,9 @@ function MonthCard({
   const plain = (minor: number) => money(minor, { showCurrency: false });
   const signed = (minor: number) => money(minor, { showCurrency: false, signed: true });
   const tone = (minor: number) => (minor >= 0 ? "text-income" : "text-expense");
+  // Comes off week by week, but four rows of it a month would only be noise.
+  const events = month.events.filter((event) => event.kind !== "everyday");
+  const everyday = month.events.reduce((sum, event) => sum + (event.kind === "everyday" ? event.amount : 0), 0);
 
   return (
     <section id={`m-${month.start}`} className="card scroll-mt-6 overflow-hidden">
@@ -310,11 +369,18 @@ function MonthCard({
       {open && (
         <div className="flex flex-col gap-0.5 px-1.5 py-1.5">
           {month.events.length === 0 && <p className="px-2 py-3 text-xs text-muted">{t.overview.nothing}</p>}
-          {month.events.map((event, index) => (
+          {everyday !== 0 && (
+            <div className="flex items-center gap-2 rounded-lg bg-surface2 px-2 py-1 text-sm">
+              <ShoppingBasket className="mx-4 size-4 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate">{t.overview.everyday}</span>
+              <span className="tnum shrink-0 font-medium text-expense">{signed(everyday)}</span>
+            </div>
+          )}
+          {events.map((event, index) => (
             <EventRow
               key={event.key}
               event={event}
-              firstOfDay={month.events[index - 1]?.date !== event.date}
+              firstOfDay={events[index - 1]?.date !== event.date}
               selected={selected === event.date}
               onSelect={onSelect}
             />

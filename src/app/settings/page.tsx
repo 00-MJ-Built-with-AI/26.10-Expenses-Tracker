@@ -5,16 +5,20 @@ import {
 
 import { DefaultAreaControl, LanguageSwitcher, MonthStartControl } from "@/components/settings/settings-controls";
 import { SignOutButton } from "@/components/settings/sign-out-button";
+import { DailyBackup } from "@/components/settings/daily-backup";
 import { BackupPanel } from "@/components/settings/backup-panel";
 import { PasswordPanel } from "@/components/settings/password-panel";
 import { getDictionary } from "@/lib/i18n";
 import { getContext, getLocale } from "@/lib/workspace";
 import { db } from "@/lib/db";
+import { cloudFolders, getBackupStatus } from "@/lib/auto-backup";
+import { formatSaved } from "@/lib/backup-name";
 
 export default async function SettingsPage() {
   const [locale, context] = await Promise.all([getLocale(), getContext()]);
   const { workspace } = context;
   const t = getDictionary(locale);
+  const backup = getBackupStatus(workspace.id);
 
   const currentUser = await db.user.findUnique({
     where: { id: context.userId },
@@ -82,7 +86,17 @@ export default async function SettingsPage() {
           <PasswordPanel hasPassword={!!currentUser?.passwordHash} />
           <SignOutButton email={currentUser?.email ?? ""} />
         </div>
-        <BackupPanel isOwner={context.role === "owner"} />
+        <BackupPanel isOwner={context.role === "owner"}>
+          {/* Someone else's server has no folder of yours to put it in. */}
+          {context.role === "owner" && !process.env.VERCEL && (
+            <DailyBackup
+              folder={workspace.backupFolder}
+              suggestions={workspace.backupFolder ? [] : await cloudFolders()}
+              lastSaved={backup.at ? formatSaved(backup.at, locale) : null}
+              problem={workspace.backupFolder ? backup.error : null}
+            />
+          )}
+        </BackupPanel>
       </div>
     </main>
   );

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireWrite } from "@/lib/workspace";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n";
+import { MAX_MINOR } from "@/lib/money";
 import type { ActionResult } from "./transactions";
 
 /** Language is a per-device choice, so it lives in a cookie, not the database. */
@@ -30,6 +31,8 @@ const workspaceSchema = z.object({
   monthStartDay: z.number().int().min(1).max(28).optional(),
   /** Null goes back to "whichever area was used last". */
   defaultAreaId: z.string().min(1).nullable().optional(),
+  /** Minor units a month. 0 leaves day-to-day spending out of the forecast. */
+  everydaySpending: z.number().int().min(0).max(MAX_MINOR).optional(),
 });
 
 export async function updateWorkspace(raw: unknown): Promise<ActionResult> {
@@ -52,6 +55,7 @@ export async function updateWorkspace(raw: unknown): Promise<ActionResult> {
       ...(parsed.data.currency ? { currency: parsed.data.currency.toUpperCase() } : {}),
       ...(parsed.data.monthStartDay ? { monthStartDay: parsed.data.monthStartDay } : {}),
       ...(parsed.data.defaultAreaId !== undefined ? { defaultAreaId: parsed.data.defaultAreaId } : {}),
+      ...(parsed.data.everydaySpending !== undefined ? { everydaySpending: parsed.data.everydaySpending } : {}),
     },
   });
 

@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { ListChecks, Plus, Trash2 } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
-import { IconBadge } from "@/components/ui/icon";
+import { BudgetBars } from "./budget-bars";
+import { LimitsSheet } from "./limits-sheet";
 import { OptionPicker, type Option } from "@/components/ui/option-picker";
 import { usePickerData } from "@/components/quick-add/quick-add-provider";
 import { removeBudget, saveBudget } from "@/app/actions/budgets";
@@ -13,11 +14,12 @@ import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
 import { parseAmount, toMajor } from "@/lib/money";
 import { cn } from "@/lib/cn";
-import type { BudgetProgress } from "@/lib/reports";
+import type { BudgetProgress, CategorySpend } from "@/lib/reports";
 import type { BudgetScope } from "@/lib/enums";
 
-export function BudgetManager({ budgets }: { budgets: BudgetProgress[] }) {
-  const { t, locale, money } = useI18n();
+export function BudgetManager({ budgets, spend }: { budgets: BudgetProgress[]; spend: CategorySpend }) {
+  const { t } = useI18n();
+  const [setting, setSetting] = useState(false);
   const [editing, setEditing] = useState<BudgetProgress | "new" | null>(null);
 
   return (
@@ -25,70 +27,33 @@ export function BudgetManager({ budgets }: { budgets: BudgetProgress[] }) {
       <section>
         <div className="mb-2 flex items-center justify-between px-1">
           <h2 className="font-semibold">{t.reports.budgets}</h2>
-          <button
-            type="button"
-            onClick={() => setEditing("new")}
-            className="flex items-center gap-1 text-xs text-accent"
-          >
-            <Plus className="size-4" />
-            {t.reports.newBudget}
-          </button>
+          <span className="flex gap-4">
+            <button type="button" onClick={() => setSetting(true)} className="flex items-center gap-1 text-xs text-accent">
+              <ListChecks className="size-4" />
+              {t.reports.limits}
+            </button>
+            <button type="button" onClick={() => setEditing("new")} className="flex items-center gap-1 text-xs text-accent">
+              <Plus className="size-4" />
+              {t.reports.newBudget}
+            </button>
+          </span>
         </div>
 
         {budgets.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
             {t.reports.noBudgets}
-          </p>
+            <button type="button" onClick={() => setSetting(true)} className="btn-primary px-3 py-2 text-sm">
+              {t.reports.limits}
+            </button>
+          </div>
         ) : (
           <div className="card flex flex-col gap-3 p-3">
-            {budgets.map((budget) => {
-              const over = budget.remaining < 0;
-              const percent = Math.min(100, Math.round(budget.ratio * 100));
-
-              return (
-                <button
-                  key={budget.id}
-                  type="button"
-                  onClick={() => setEditing(budget)}
-                  className="flex items-center gap-3 text-start"
-                >
-                  <IconBadge name={budget.icon} color={budget.color} size="sm" />
-
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex items-baseline justify-between gap-2">
-                      <span className="truncate text-sm">
-                        {locale === "ar" && budget.labelAr ? budget.labelAr : budget.label}
-                      </span>
-                      <span className="tnum shrink-0 text-xs text-muted">
-                        {t.reports.spentOf(
-                          money(budget.spent, { showCurrency: false }),
-                          money(budget.amount, { showCurrency: false }),
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface2">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all",
-                          over ? "bg-expense" : budget.ratio > 0.85 ? "bg-warn" : "bg-income",
-                        )}
-                        style={{ width: `${Math.max(2, percent)}%` }}
-                      />
-                    </div>
-
-                    <div className={cn("mt-1 text-[11px]", over ? "text-expense" : "text-muted")}>
-                      {over
-                        ? t.reports.overBudget(money(Math.abs(budget.remaining)))
-                        : t.reports.remainingBudget(money(budget.remaining))}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+            <BudgetBars budgets={budgets} onPick={setEditing} />
           </div>
         )}
       </section>
+
+      {setting && <LimitsSheet budgets={budgets} spend={spend} onClose={() => setSetting(false)} />}
 
       {editing && (
         <BudgetEditor

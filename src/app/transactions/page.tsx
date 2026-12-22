@@ -17,6 +17,8 @@ import {
   getOpenDebts,
   getScheduledInRange,
 } from "@/lib/queries";
+import { countUncategorised } from "@/lib/categorise";
+import { CategoriseLink } from "@/components/categorise/categorise-link";
 import { getGroupedTotals, type GroupDimension } from "@/lib/grouping";
 import { activeFilterCount, buildWhere, parseFilters, showsPaid } from "@/lib/filters";
 import { formatMoney } from "@/lib/money";
@@ -43,11 +45,12 @@ export default async function TransactionsPage({
     : "category";
 
   // Only the data the chosen view needs is fetched; the others are skipped.
-  const [totals, listData, scheduled, debts, grouped] = await Promise.all([
+  const [totals, listData, scheduled, debts, uncategorised, grouped] = await Promise.all([
     getFilteredTotals(where),
     view === "list" ? getFilteredTransactions(where, paidShown ? 300 : 0) : Promise.resolve(null),
     view === "list" ? getScheduledInRange(workspace.id, filters) : Promise.resolve([]),
     view === "list" ? getOpenDebts(workspace.id, filters) : Promise.resolve([]),
+    countUncategorised(workspace.id),
     view === "groups"
       ? getGroupedTotals(workspace.id, where, by, {
           uncategorised: t.txn.uncategorised,
@@ -85,7 +88,8 @@ export default async function TransactionsPage({
         <Columns id="activity" from="lg" widths={await columnWidths("activity", [4, 1])} defaults={[4, 1]}>
           <div className="flex flex-col gap-4">
             <header className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-xl font-semibold">{t.nav.transactions}</h1>
+              <h1 className="me-auto text-xl font-semibold">{t.nav.transactions}</h1>
+              <CategoriseLink count={uncategorised} label={t.categorise.link(uncategorised)} />
               <ViewSwitcher />
             </header>
 

@@ -18,17 +18,21 @@ import {
   getRecentTransactions,
   horizonForCycles,
 } from "@/lib/queries";
+import { getBudgetProgress } from "@/lib/reports";
+import { BudgetBars } from "@/components/reports/budget-bars";
 import { getJourney } from "@/lib/journey";
 import { columnWidths } from "@/lib/layout-prefs";
 import { formatMoney } from "@/lib/money";
-import { formatMonth, today } from "@/lib/dates";
+import { cycleRange, formatMonth, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 
 export default async function HomePage() {
   const [locale, workspace] = await Promise.all([getLocale(), getWorkspace()]);
   const t = getDictionary(locale);
 
-  const [summary, previous, accounts, due, debts, recent, journey] = await Promise.all([
+  const month = cycleRange(today(), workspace.monthStartDay);
+
+  const [summary, previous, accounts, due, debts, recent, journey, budgets] = await Promise.all([
     getPeriodSummary(workspace.id, workspace.monthStartDay),
     getPreviousPeriodSummary(workspace.id, workspace.monthStartDay),
     getAccountBalances(workspace.id),
@@ -40,6 +44,7 @@ export default async function HomePage() {
     getRecentTransactions(workspace.id, 18),
     // Two years out, which is as far as occurrences are materialised.
     getJourney(workspace.id, workspace.monthStartDay, workspace.horizonMonths),
+    getBudgetProgress(workspace.id, month.start, month.end),
   ]);
 
   const money = (minor: number) => formatMoney(minor, workspace.currency, { locale });
@@ -94,6 +99,15 @@ export default async function HomePage() {
           <RunwayCard journey={journey} />
 
           <MonthStrip months={journey.months.slice(0, 6)} />
+
+          {budgets.length > 0 && (
+            <section>
+              <SectionHeader title={t.reports.budgets} href="/reports" seeAll={t.common.seeAll} />
+              <div className="card flex flex-col gap-3 p-3">
+                <BudgetBars budgets={budgets.slice(0, 5)} />
+              </div>
+            </section>
+          )}
 
           <AccountStrip accounts={accounts} title={t.home.accounts} totalLabel={t.home.totalBalance} />
         </div>

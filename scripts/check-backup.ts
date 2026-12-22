@@ -22,11 +22,14 @@
  */
 
 import "dotenv/config";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { db } from "../src/lib/db";
 import { buildBackup, restoreBackup, validateBackup, BACKUP_VERSION } from "../src/lib/backup";
+import { backUpTo, getBackupStatus } from "../src/lib/auto-backup";
+import { dayOfBackup } from "../src/lib/backup-name";
 import { undoTo, withHistory } from "../src/lib/history";
 import { deleteStoredFile, storeFile } from "../src/lib/storage";
 
@@ -201,7 +204,7 @@ async function buildFixture() {
     data: { workspaceId: source.id, name: "MJ", nameAr: "محمد", sortOrder: 3 },
   });
 
-  await db.workspace.update({ where: { id: source.id }, data: { defaultAreaId: area.id } });
+  await db.workspace.update({ where: { id: source.id }, data: { defaultAreaId: area.id, everydaySpending: 350_000 } });
 
   // A group with a child inside it — the self-reference on Category.
   const group = await db.category.create({
@@ -644,6 +647,7 @@ async function roundTrip(
   check("and its area", debtLinks?.area?.workspaceId, targetId);
   const restoredWorkspace = await db.workspace.findUniqueOrThrow({ where: { id: targetId } });
   check("the default area points at the restored area", restoredWorkspace.defaultAreaId, debtLinks?.areaId);
+  check("everyday spending came along", restoredWorkspace.everydaySpending, 350_000);
 
   const restoredTransactions = await db.transaction.findMany({ where: { workspaceId: targetId } });
   const january = restoredTransactions.find((t) => t.payee === "JEPCO");
@@ -702,6 +706,40 @@ async function roundTrip(
   check("the workspace's members were left alone", members, 1);
 }
 
+/** The file the app saves by itself every day has to be as good as a download. */
+async function dailyFile(workspaceId: string) {
+  console.log("\nDaily backup");
+  const parent = mkdtempSync(path.join(tmpdir(), "masareef-daily-"));
+  const folder = path.join(parent, "Masareef Backups");
+  try {
+    check("makes its folder and saves", await backUpTo(workspaceId, folder), null);
+    writeFileSync(path.join(folder, "mine.txt"), "keep me");
+    const old = "Expenses Backup (daily) - 2020-01-01 Wednesday 10-00.json";
+    writeFileSync(path.join(folder, old), "{}");
+    for (let day = 1; day <= 29; day += 1) {
+      writeFileSync(path.join(folder, `Expenses Backup (daily) - 2021-01-${String(day).padStart(2, "0")} Friday 10-00.json`), "{}");
+    }
+    check("again the same day", await backUpTo(workspaceId, folder), null);
+    const files = readdirSync(folder);
+    const ours = files.filter((name) => dayOfBackup(name));
+    check("30 days kept, one file a day", ours.length, 30);
+    ok("the oldest went", !files.includes(old));
+    ok("a file of yours stays", files.includes("mine.txt"));
+    ok("nothing half-written is left", !files.some((name) => name.endsWith(".part")));
+    const saved: unknown = JSON.parse(readFileSync(path.join(folder, ours.sort().at(-1)!), "utf8"));
+    ok("the file opens as a backup", validateBackup(saved));
+    check(
+      "with every entry in it",
+      JSON.stringify((saved as { counts: unknown }).counts),
+      JSON.stringify((await buildBackup(workspaceId)).counts),
+    );
+    check("a drive that isn't there is reported", await backUpTo(workspaceId, path.join(parent, "gone", "deeper")), "missing");
+    check("and the last good one is remembered", getBackupStatus(workspaceId).at !== null, true);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   // One fixture serves both checks: coverage needs a row in every table to
   // inspect the exported columns, which is exactly what this builds.
@@ -710,6 +748,7 @@ async function main() {
 
   checkCoverage(backup);
   await roundTrip(sourceId, targetId, backup);
+  await dailyFile(sourceId);
 
   console.log(
     failed === 0

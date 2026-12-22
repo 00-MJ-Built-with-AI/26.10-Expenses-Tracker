@@ -47,6 +47,9 @@ next-env.d.ts
 /dev.db-journal
 /prisma/dev.db
 
+# what the running app writes down
+/logs
+
 # uploaded receipts
 /uploads
 

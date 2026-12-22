@@ -7,9 +7,11 @@ import type { JourneyMonth } from "@/lib/journey-walk";
 export function ForecastCard({
   startingBalance,
   months,
+  everyday,
 }: {
   startingBalance: number;
   months: JourneyMonth[];
+  everyday: number;
 }) {
   const { t, money, month: formatMonth } = useI18n();
 
@@ -17,7 +19,7 @@ export function ForecastCard({
     <section>
       <div className="mb-2 px-1">
         <h2 className="font-semibold">{t.reports.forecast}</h2>
-        <p className="text-xs text-muted">{t.reports.scheduledOnly}</p>
+        <p className="text-xs text-muted">{everyday > 0 ? t.reports.withEveryday(money(everyday)) : t.reports.scheduledOnly}</p>
       </div>
 
       <div className="card flex flex-col gap-3 p-3">

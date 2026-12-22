@@ -304,3 +304,41 @@ export async function setTransactionTags(id: string, raw: unknown): Promise<Acti
     return { ok: true, data: undefined };
   });
 }
+
+const categorySchema = z.object({ ids: z.array(z.string().min(1)).min(1).max(1000), categoryId: z.string().min(1) });
+
+/**
+ * One category for several entries at once. A plan that never had one takes it
+ * too, or its next payment would turn up without a category all over again.
+ */
+export async function setCategory(ids: string[], categoryId: string): Promise<ActionResult> {
+  return tracked<ActionResult>("update", "Transaction", async () => {
+    const parsed = categorySchema.safeParse({ ids, categoryId });
+    if (!parsed.success) return { ok: false, error: "Invalid input" };
+
+    const { workspace } = await requireWrite();
+    const category = await db.category.findFirst({
+      where: { id: categoryId, workspaceId: workspace.id },
+      select: { kind: true },
+    });
+    if (!category) return { ok: false, error: "Category not found." };
+    const entries = await db.transaction.findMany({
+      where: {
+        id: { in: ids },
+        workspaceId: workspace.id,
+        type: category.kind === "both" ? { in: ["expense", "income"] } : category.kind,
+      },
+      select: { id: true, planId: true },
+    });
+    if (entries.length === 0) return { ok: false, error: "Transaction not found." };
+
+    const plans = [...new Set(entries.flatMap((entry) => entry.planId ?? []))];
+    await db.$transaction([
+      db.transaction.updateMany({ where: { id: { in: entries.map((entry) => entry.id) } }, data: { categoryId } }),
+      db.plan.updateMany({ where: { id: { in: plans }, workspaceId: workspace.id, categoryId: null }, data: { categoryId } }),
+    ]);
+
+    revalidateEverything();
+    return { ok: true, data: undefined };
+  });
+}

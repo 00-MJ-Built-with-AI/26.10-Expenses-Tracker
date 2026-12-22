@@ -9,7 +9,10 @@ import {
   getAreaBreakdown,
   getBudgetProgress,
   getCategoryBreakdown,
+  getCategorySpend,
 } from "@/lib/reports";
+import { countUncategorised } from "@/lib/categorise";
+import { CategoriseLink } from "@/components/categorise/categorise-link";
 import { getJourney } from "@/lib/journey";
 import { columnWidths } from "@/lib/layout-prefs";
 import { Columns } from "@/components/ui/columns";
@@ -28,21 +31,24 @@ export default async function ReportsPage({
   const anchor = isPlainDate(params.d) ? params.d : today();
   const { start, end } = cycleRange(anchor, workspace.monthStartDay);
 
-  const [summary, categories, areas, budgets, journey] = await Promise.all([
+  const [summary, categories, areas, budgets, journey, spend, uncategorised] = await Promise.all([
     getPeriodSummary(workspace.id, workspace.monthStartDay, anchor),
     getCategoryBreakdown(workspace.id, start, end),
     getAreaBreakdown(workspace.id, start, end),
     getBudgetProgress(workspace.id, start, end),
     getJourney(workspace.id, workspace.monthStartDay, 6),
+    getCategorySpend(workspace.id, start, end, workspace.monthStartDay),
+    countUncategorised(workspace.id),
   ]);
 
   const money = (minor: number) => formatMoney(minor, workspace.currency, { locale });
 
   return (
     <main className="flex flex-col gap-6 pb-6">
-      <header className="flex flex-col gap-3">
+      <header className="flex flex-col items-start gap-3">
         <h1 className="text-xl font-semibold">{t.reports.title}</h1>
         <MonthNav anchor={anchor} cycleStart={start} />
+        <CategoriseLink count={uncategorised} label={t.categorise.link(uncategorised)} />
       </header>
 
       <section className="card grid grid-cols-3 divide-x divide-line/60 p-3 rtl:divide-x-reverse">
@@ -57,8 +63,8 @@ export default async function ReportsPage({
 
       <Columns id="reports" widths={await columnWidths("reports", [1, 1, 1])} defaults={[1, 1, 1]}>
         <div className="flex flex-col gap-6">
-          <BudgetManager budgets={budgets} />
-          <ForecastCard startingBalance={journey.balance} months={journey.months} />
+          <BudgetManager budgets={budgets} spend={spend} />
+          <ForecastCard startingBalance={journey.balance} months={journey.months} everyday={journey.everyday} />
         </div>
 
           <BreakdownList

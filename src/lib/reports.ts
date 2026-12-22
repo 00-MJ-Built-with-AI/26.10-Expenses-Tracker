@@ -8,7 +8,7 @@
 
 import { db } from "./db";
 import { LOOSE_ON_CARD } from "./card";
-import type { PlainDate } from "./dates";
+import { addDays, cycleRange, type PlainDate } from "./dates";
 
 export type BreakdownSlice = {
   id: string | null;
@@ -173,7 +173,7 @@ export async function getBudgetProgress(
   const areaSpend = new Map(byArea.map((row) => [row.areaId ?? "", row._sum.baseAmount ?? 0]));
   const totalSpend = totalRow._sum.baseAmount ?? 0;
 
-  return budgets.map((budget) => {
+  const progress = budgets.map((budget) => {
     let spent = 0;
     if (budget.scope === "total") {
       spent = totalSpend;
@@ -203,4 +203,40 @@ export async function getBudgetProgress(
       remaining: budget.amount - spent,
     };
   });
+  // Whatever needs a look comes first.
+  return progress.sort((a, b) => b.ratio - a.ratio || b.amount - a.amount);
+}
+
+/** Minor units spent per category id, last month and this one. */
+export type CategorySpend = Record<string, { last: number; now: number }>;
+
+/** What each category costs, to set a limit by. A parent includes its children. */
+export async function getCategorySpend(
+  workspaceId: string,
+  start: PlainDate,
+  end: PlainDate,
+  monthStartDay: number,
+): Promise<CategorySpend> {
+  const last = cycleRange(addDays(start, -1), monthStartDay);
+  const sums = (from: PlainDate, to: PlainDate) =>
+    db.transaction.groupBy({
+      by: ["categoryId"],
+      where: { workspaceId, type: "expense", categoryId: { not: null }, date: { gte: from, lte: to }, NOT: LOOSE_ON_CARD },
+      _sum: { baseAmount: true },
+    });
+  const [before, now, categories] = await Promise.all([
+    sums(last.start, last.end),
+    sums(start, end),
+    db.category.findMany({ where: { workspaceId }, select: { id: true, parentId: true } }),
+  ]);
+  const parents = new Map(categories.map((category) => [category.id, category.parentId]));
+  const out: CategorySpend = {};
+  for (const [rows, column] of [[before, "last"], [now, "now"]] as const) {
+    for (const row of rows) {
+      for (const id of [row.categoryId, parents.get(row.categoryId!)]) {
+        if (id) (out[id] ??= { last: 0, now: 0 })[column] += row._sum.baseAmount ?? 0;
+      }
+    }
+  }
+  return out;
 }
