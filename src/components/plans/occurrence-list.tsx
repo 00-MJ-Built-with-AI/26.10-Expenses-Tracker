@@ -62,7 +62,7 @@ export function OccurrenceList({
   return (
     <>
       <div className="card divide-y divide-line/60 p-1">
-        {occurrences.map((occurrence) => {
+        {occurrences.map((occurrence, index) => {
           const paid = occurrence.status === "paid";
           const skipped = occurrence.status === "skipped";
 
@@ -78,7 +78,7 @@ export function OccurrenceList({
                   paid ? "bg-income-soft text-income" : skipped ? "bg-surface2 text-muted" : "bg-surface2 text-ink",
                 )}
               >
-                {paid ? <Check className="size-4" /> : occurrence.seq}
+                {paid ? <Check className="size-4" /> : index + 1}
               </span>
 
               <div className="min-w-0 flex-1">

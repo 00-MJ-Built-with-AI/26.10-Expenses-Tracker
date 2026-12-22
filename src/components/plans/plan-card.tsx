@@ -10,7 +10,8 @@ import { setPlanTags } from "@/app/actions/plans";
 import { useI18n } from "@/lib/i18n/provider";
 import { isRowClick } from "@/lib/click";
 import { displayTitle } from "@/lib/display";
-import { planProgress } from "@/lib/installments";
+import { PlanEnd } from "./plan-end";
+import { planEnd, planProgress } from "@/lib/installments";
 import { parseDayList, describeRule } from "@/lib/recurrence";
 import { cn } from "@/lib/cn";
 
@@ -126,12 +127,6 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
           </div>
           <div className="truncate text-xs text-muted">
             {subtitle}
-            {!isInstallment && !isDone && progress.nextDueDate && (
-              <>
-                {" · "}
-                {t.plans.nextDue}: {formatDate(progress.nextDueDate, "short")}
-              </>
-            )}
           </div>
         </div>
 
@@ -145,7 +140,7 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
         </div>
       </div>
 
-      {isInstallment && (
+      {isInstallment && !isDone && (
         <>
           <div className="h-1.5 overflow-hidden rounded-full bg-surface2">
             <div
@@ -159,9 +154,24 @@ export function PlanCard({ plan }: { plan: PlanCardData }) {
                 ? t.plans.fullyPaid
                 : t.plans.remaining(money(progress.remainingAmount, { currency: plan.currency }))}
             </span>
-            {progress.nextDueDate && <span>{formatDate(progress.nextDueDate, "short")}</span>}
+            {!isDone && progress.nextDueDate && (
+              <span>
+                {t.plans.nextDue}: {formatDate(progress.nextDueDate, "short")}
+              </span>
+            )}
           </div>
         </>
+      )}
+
+      {!isDone && (
+        <div className="flex items-center justify-between gap-3 text-xs text-muted">
+          <PlanEnd end={planEnd(plan, plan.occurrences)} className="min-w-0" />
+          {!isInstallment && progress.nextDueDate && (
+            <span className="shrink-0">
+              {t.plans.nextDue}: {formatDate(progress.nextDueDate, "short")}
+            </span>
+          )}
+        </div>
       )}
 
       {isDone && finishedOn && (

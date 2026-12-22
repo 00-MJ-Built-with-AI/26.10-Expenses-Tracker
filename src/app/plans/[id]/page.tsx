@@ -12,7 +12,8 @@ import { getLocale, getWorkspace } from "@/lib/workspace";
 import { displayName, displayTitle } from "@/lib/display";
 import { formatMoney } from "@/lib/money";
 import { describeRule, parseDayList } from "@/lib/recurrence";
-import { planProgress } from "@/lib/installments";
+import { PlanEnd } from "@/components/plans/plan-end";
+import { planEnd, planProgress } from "@/lib/installments";
 
 export default async function PlanDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [{ id }, locale, workspace] = await Promise.all([params, getLocale(), getWorkspace()]);
@@ -80,6 +81,9 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ id:
           </span>
         </div>
         <div className="mt-1 text-sm text-muted">{schedule}</div>
+        {(plan.status === "active" || plan.status === "paused") && (
+          <PlanEnd end={planEnd(plan, plan.occurrences)} className="mt-1 text-sm" />
+        )}
 
         {isInstallment && (
           <>

@@ -127,24 +127,72 @@ export function buildSchedule(plan: InstallmentPlan, startDate: PlainDate): Sche
   return entries;
 }
 
+/** Where a plan stops: never, or on the date of its last unpaid entry. */
+export type PlanEnd = { forever: boolean; last: PlainDate | null; left: number };
+
+/** Where one entry sits in its plan, and what comes after it. */
+export type PlanSpan = {
+  forever: boolean;
+  /** 1 for the earliest entry, whatever has been moved or rebuilt since. */
+  place: number;
+  of: number;
+  /** Unpaid entries after this one. Means nothing for a plan with no end. */
+  after: number;
+  last: PlainDate | null;
+};
+
+type PlanStop = { kind: string; endDate: PlainDate | null; count: number | null };
+
+/** An installment always ends; a bill only if it was given a date or a number of times. */
+const goesOnForever = (plan: PlanStop) => plan.kind !== "installment" && !plan.endDate && !plan.count;
+
+export function planEnd(
+  plan: PlanStop,
+  occurrences: Array<{ status: string; dueDate: PlainDate }>,
+): PlanEnd {
+  // Only two years of an endless plan are stored, so its rows can't be counted.
+  if (goesOnForever(plan)) return { forever: true, last: null, left: 0 };
+  const due = occurrences.filter((o) => o.status === "due").map((o) => o.dueDate).sort();
+  return { forever: false, last: due.at(-1) ?? null, left: due.length };
+}
+
 /**
- * What position an occurrence holds in an installment plan.
+ * `planEnd`, seen from each entry. Places are counted by date: `seq` keeps
+ * climbing every time a schedule is rebuilt, so the third of 36 can be seq 6.
+ */
+export function planSpans(
+  plan: PlanStop,
+  occurrences: Array<{ id: string; seq: number; status: string; dueDate: PlainDate }>,
+): Map<string, PlanSpan> {
+  const { forever, last } = planEnd(plan, occurrences);
+  const ordered = [...occurrences].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.seq - b.seq);
+  const spans = new Map<string, PlanSpan>();
+  let after = 0;
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
+    spans.set(ordered[index].id, { forever, place: index + 1, of: ordered.length, after, last });
+    if (ordered[index].status === "due") after += 1;
+  }
+  return spans;
+}
+
+/**
+ * What position an entry holds in an installment plan, given its place by date.
  *
- * A down payment occupies slot 1, so the monthly payments start at `seq` 2 —
- * labelling straight from `seq` produces "Month 16 of 15". This shifts the
+ * A down payment occupies place 1, so the monthly payments start at 2 —
+ * labelling straight from the place produces "Month 16 of 15". This shifts the
  * index past the down payment and reports that first slot for what it is.
  */
 export function installmentPosition(
-  seq: number,
+  place: number,
   count: number | null,
   downPayment: number | null,
 ): { isDownPayment: true } | { index: number; of: number } | null {
   const hasDownPayment = (downPayment ?? 0) > 0;
 
-  if (hasDownPayment && seq === 1) return { isDownPayment: true };
+  if (hasDownPayment && place === 1) return { isDownPayment: true };
   if (!count) return null;
 
-  const index = hasDownPayment ? seq - 1 : seq;
+  const index = hasDownPayment ? place - 1 : place;
   if (index < 1 || index > count) return null;
 
   return { index, of: count };

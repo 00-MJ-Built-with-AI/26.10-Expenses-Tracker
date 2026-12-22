@@ -5,6 +5,8 @@
 
 import { addDays, addMonths, cycleRange, monthWithAnchorDay, parts, type PlainDate } from "./dates";
 
+import type { PlanSpan } from "./installments";
+
 type Tag = { name: string; nameAr: string | null; color: string };
 
 export type JourneyEvent = {
@@ -22,6 +24,8 @@ export type JourneyEvent = {
   account: (Tag & { shortName: string | null; icon: string }) | null;
   area: Tag | null;
   category?: Tag | null;
+  /** Which payment of its plan this is, and when that plan ends. */
+  span?: PlanSpan | null;
   href: string;
   /** Balance once this has happened, debts included. */
   balance: number;

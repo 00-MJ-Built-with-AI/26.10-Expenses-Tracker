@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Pencil, Plus } from "lucide-react";
 
+import { PlanEnd } from "@/components/plans/plan-end";
 import { IconBadge } from "@/components/ui/icon";
 import { AccountEditor } from "@/components/settings/account-manager";
 import { useQuickAdd } from "@/components/quick-add/quick-add-provider";
@@ -147,12 +148,12 @@ export function AccountPanel({
                       plan.nextDueDate && formatDate(plan.nextDueDate, "short"),
                       // Only a plan that ends has an amount left; an open bill
                       // would just show two years of itself.
-                      plan.kind === "installment" &&
-                        `${t.plans.remaining(show(plan.remainingAmount))} (×${plan.remainingCount})`,
+                      plan.kind === "installment" && t.plans.remaining(show(plan.remainingAmount)),
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
+                  <PlanEnd end={plan.end} />
                 </span>
                 <span className={cn("tnum shrink-0 font-medium", plan.txType === "income" ? "text-income" : "text-expense")}>
                   {show(plan.amount)}

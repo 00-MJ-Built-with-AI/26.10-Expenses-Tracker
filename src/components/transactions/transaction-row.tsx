@@ -47,7 +47,7 @@ export type TransactionRowData = {
     downPayment: number | null;
     account: { id: string; name: string; nameAr: string | null; shortName: string | null; type: string };
   } | null;
-  occurrence: { dueDate: string; seq: number } | null;
+  occurrence: { dueDate: string; place: number | null } | null;
 };
 
 export function TransactionRow({
@@ -165,10 +165,10 @@ export function TransactionRow({
     isTransfer ? t.txn.transfer : paidLate ? t.txn.paidLabel : null,
     dateControl,
     paidLate ? t.txn.dueOn(formatDate(dueDate, "short")) : null,
-    transaction.plan?.kind === "installment" && transaction.occurrence
+    transaction.plan?.kind === "installment" && transaction.occurrence?.place
       ? installmentLabel(
           installmentPosition(
-            transaction.occurrence.seq,
+            transaction.occurrence.place,
             transaction.plan.count,
             transaction.plan.downPayment,
           ),

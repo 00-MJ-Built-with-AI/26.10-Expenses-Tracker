@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, HandCoins } from "lucide-react";
+import { Infinity as Forever, ChevronDown, ChevronsDownUp, ChevronsUpDown, HandCoins } from "lucide-react";
 
 import { CardColumns } from "@/components/ui/columns";
 import { JourneyChart } from "./journey-chart";
@@ -341,6 +341,8 @@ function EventRow({
   const { t, locale, money, date: formatDate } = useI18n();
   const plain = (minor: number) => money(minor, { showCurrency: false });
   const colour = event.area?.color;
+  const { span } = event;
+  const ending = !!span && !span.forever && span.after === 0;
 
   const props = {
     id: firstOfDay ? `d-${event.date}` : undefined,
@@ -361,7 +363,19 @@ function EventRow({
         {firstOfDay ? formatDate(event.date, "short").replace(/[,،]?\s*\d{4}$/, "") : ""}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{locale === "ar" && event.titleAr ? event.titleAr : event.title}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="truncate">{locale === "ar" && event.titleAr ? event.titleAr : event.title}</span>
+          {span && (
+            <span
+              className={cn("tnum shrink-0 text-[11px] text-muted", ending && "rounded bg-accent-soft px-1 text-accent")}
+              title={
+                span.forever ? t.plans.forever : ending || !span.last ? t.plans.lastOne : t.plans.moreAfter(span.after, formatDate(span.last, "medium"))
+              }
+            >
+              {span.forever ? <Forever className="size-3.5" /> : ending ? t.plans.lastOne : <bdi dir="ltr">{`${span.place}/${span.of}`}</bdi>}
+            </span>
+          )}
+        </span>
         <span className="block truncate text-[11px] text-muted">
           {[
             event.lateSince && t.overview.late(formatDate(event.lateSince, "short")),

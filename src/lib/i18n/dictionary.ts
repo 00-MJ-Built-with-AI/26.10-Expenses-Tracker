@@ -225,6 +225,10 @@ export const en = {
     deletePlan: "Delete plan",
     paidOf: (paid: number, total: number) => `${paid} of ${total} paid`,
     remaining: (amount: string) => `${amount} left`,
+    forever: "Goes on forever",
+    leftUntil: (left: number, date: string) => `${left} left · last one ${date}`,
+    moreAfter: (n: number, date: string) => `${n} more until ${date}`,
+    lastOne: "Last one",
   },
 
   recurrence: {
@@ -893,6 +897,10 @@ export const ar: Dictionary = {
     deletePlan: "حذف الخطة",
     paidOf: (paid: number, total: number) => `تم دفع ${paid} من ${total}`,
     remaining: (amount: string) => `متبقي ${amount}`,
+    forever: "بدون نهاية",
+    leftUntil: (left: number, date: string) => `باقي ${left} · آخر دفعة ${date}`,
+    moreAfter: (n: number, date: string) => `بعدها ${n} لحد ${date}`,
+    lastOne: "آخر دفعة",
   },
 
   recurrence: {

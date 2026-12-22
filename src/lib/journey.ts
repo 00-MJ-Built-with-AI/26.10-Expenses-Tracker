@@ -12,7 +12,7 @@
 
 import { db } from "./db";
 import { addDays, addMonths, cycleRange, today } from "./dates";
-import { getAccountBalances } from "./queries";
+import { getAccountBalances, getPlanSpans } from "./queries";
 import { paysFrom } from "./card";
 import { generateOccurrences } from "./recurrence";
 import { ruleFromPlan } from "./plans/service";
@@ -94,6 +94,8 @@ export async function getJourneyBase(
     return (counted.has(paysFrom(on, accounts)) ? signed : 0) + frees;
   };
 
+  const spans = await getPlanSpans(occurrences.map((o) => o.planId));
+
   const movements: Movement[] = occurrences
     .map((o) => ({
       key: o.id,
@@ -105,6 +107,7 @@ export async function getJourneyBase(
       account: o.account ?? o.plan.account,
       area: o.area ?? o.plan.area,
       category: o.category ?? o.plan.category,
+      span: spans.get(o.id) ?? null,
       href: `/plans/${o.planId}/edit`,
     }));
 
@@ -123,6 +126,7 @@ export async function getJourneyBase(
         account: plan.account,
         area: plan.area,
         category: plan.category,
+        span: { forever: true, place: 0, of: 0, after: 0, last: null },
         href: `/plans/${plan.id}/edit`,
       });
     }

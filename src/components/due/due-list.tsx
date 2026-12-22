@@ -104,7 +104,7 @@ const ROW =
   "flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-surface2/60 lg:py-1.5";
 
 function BillRow({ bill, onPay, onEdit }: { bill: DueOccurrence; onPay: () => void; onEdit: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, locale, date: formatDate } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { plan } = bill;
@@ -147,10 +147,16 @@ function BillRow({ bill, onPay, onEdit }: { bill: DueOccurrence; onPay: () => vo
   );
 
   const account = bill.account ?? plan.account;
-  const position =
-    plan.kind === "installment"
-      ? installmentLabel(installmentPosition(bill.seq, plan.count, plan.downPayment), t)
-      : null;
+  const { span } = bill;
+  // "Month 5 of 36 · 31 more until Nov 28, 2029"
+  const place = span && [
+    plan.kind === "installment" && installmentLabel(installmentPosition(span.place, plan.count, plan.downPayment), t),
+    span.forever
+      ? t.plans.forever
+      : span.after > 0 && span.last
+        ? t.plans.moreAfter(span.after, formatDate(span.last, "medium"))
+        : t.plans.lastOne,
+  ].filter(Boolean).join(" · ");
 
   return (
     <div onClick={(event) => isRowClick(event) && onEdit()} className={cn(ROW, pending && "opacity-60")}>
@@ -182,7 +188,7 @@ function BillRow({ bill, onPay, onEdit }: { bill: DueOccurrence; onPay: () => vo
             footer={reach}
           />
         </div>
-        <DueLine date={bill.dueDate} onMove={reschedule} extra={position} />
+        <DueLine date={bill.dueDate} onMove={reschedule} extra={place} />
       </div>
 
       <PayButton
@@ -270,7 +276,7 @@ function DueLine({
   const late = offset !== null && offset < 0;
 
   return (
-    <div className="flex items-center gap-1.5 text-xs text-muted max-lg:mt-0.5">
+    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted max-lg:mt-0.5">
       {offset !== null && (
         <>
           <span className={cn("shrink-0", late && "text-expense")}>
@@ -288,10 +294,10 @@ function DueLine({
         placeholder={t.debts.noDueDate}
       />
       {extra && (
-        <>
-          <span>·</span>
-          <span className="truncate">{extra}</span>
-        </>
+        <span className="min-w-0">
+          <span className="me-1.5">·</span>
+          {extra}
+        </span>
       )}
     </div>
   );

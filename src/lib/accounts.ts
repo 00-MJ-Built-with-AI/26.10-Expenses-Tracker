@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { cycleRange, today } from "./dates";
 import { getAccountBalances } from "./queries";
-import { planProgress } from "./installments";
+import { planEnd, planProgress } from "./installments";
 import { LOOSE_ON_CARD, paysFrom } from "./card";
 
 /** Where a payment on this account really comes from; null if it isn't yours. */
@@ -28,7 +28,7 @@ export async function getAccountOverview(workspaceId: string, monthStartDay: num
       where: { workspaceId, status: { in: ["active", "paused"] } },
       select: {
         id: true, title: true, titleAr: true, kind: true, txType: true, amount: true, currency: true,
-        count: true, accountId: true, isSubscription: true,
+        count: true, endDate: true, accountId: true, isSubscription: true,
         area: { select: { name: true, nameAr: true, color: true } },
         category: { select: { name: true, nameAr: true, icon: true, color: true } },
         occurrences: { select: { status: true, plannedAmount: true, dueDate: true } },
@@ -78,7 +78,7 @@ export async function getAccountOverview(workspaceId: string, monthStartDay: num
           ...plan,
           nextDueDate: progress.nextDueDate,
           remainingAmount: progress.remainingAmount,
-          remainingCount: progress.remainingCount,
+          end: planEnd(plan, occurrences),
         };
       })
       .sort((a, b) => (a.nextDueDate ?? "9999").localeCompare(b.nextDueDate ?? "9999")),

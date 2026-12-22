@@ -8,6 +8,7 @@ import {
   type PlainDate,
 } from "./dates";
 import { cardBalance, LOOSE_ON_CARD } from "./card";
+import { planSpans, type PlanSpan } from "./installments";
 
 /** Everything the quick-add sheet needs to render without a second round trip. */
 export type PickerData = Awaited<ReturnType<typeof getPickerData>>;
@@ -228,16 +229,44 @@ const TRANSACTION_ROW_SELECT = {
   },
   // The slot it settled, so the row can show what it was DUE on next to what it
   // was actually PAID on.
-  occurrence: { select: { dueDate: true, seq: true } },
+  occurrence: { select: { id: true, dueDate: true } },
 } as const;
 
+/** Where every entry of these plans sits, and when the plan it belongs to ends. */
+export async function getPlanSpans(planIds: Array<string | null>): Promise<Map<string, PlanSpan>> {
+  const ids = [...new Set(planIds.filter((id): id is string => id !== null))];
+  if (ids.length === 0) return new Map();
+  const plans = await db.plan.findMany({
+    where: { id: { in: ids } },
+    select: {
+      kind: true, endDate: true, count: true,
+      occurrences: { select: { id: true, seq: true, status: true, dueDate: true } },
+    },
+  });
+  return new Map(plans.flatMap((plan) => [...planSpans(plan, plan.occurrences)]));
+}
+
+async function withSpan<T extends { id: string; planId: string }>(occurrences: T[]) {
+  const spans = await getPlanSpans(occurrences.map((o) => o.planId));
+  return occurrences.map((o) => ({ ...o, span: spans.get(o.id) ?? null }));
+}
+
+/** Recorded entries only need to know which payment of the plan they were. */
+async function withPlace<T extends { planId: string | null; occurrence: { id: string; dueDate: string } | null }>(rows: T[]) {
+  const spans = await getPlanSpans(rows.map((row) => row.planId));
+  return rows.map((row) => ({
+    ...row,
+    occurrence: row.occurrence && { ...row.occurrence, place: spans.get(row.occurrence.id)?.place ?? null },
+  }));
+}
+
 export async function getRecentTransactions(workspaceId: string, take = 15) {
-  return db.transaction.findMany({
+  return withPlace(await db.transaction.findMany({
     where: { workspaceId },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take,
     select: TRANSACTION_ROW_SELECT,
-  });
+  }));
 }
 
 /** Spend and income for whatever the current filters select. */
@@ -266,7 +295,7 @@ export async function getFilteredTransactions(where: object, take = 300) {
     db.transaction.count({ where }),
   ]);
 
-  return { transactions, count };
+  return { transactions: await withPlace(transactions), count };
 }
 
 /**
@@ -285,7 +314,7 @@ export function horizonForCycles(monthStartDay: number, cycles = 3, from: PlainD
  * unpaid occurrences of active plans; a paused plan stops nagging.
  */
 export async function getDueOccurrences(workspaceId: string, until: PlainDate, take = 40) {
-  return db.occurrence.findMany({
+  return withSpan(await db.occurrence.findMany({
     where: {
       workspaceId,
       status: "due",
@@ -309,7 +338,7 @@ export async function getDueOccurrences(workspaceId: string, until: PlainDate, t
         },
       },
     },
-  });
+  }));
 }
 
 export type DueOccurrence = Awaited<ReturnType<typeof getDueOccurrences>>[number];
@@ -388,7 +417,7 @@ export async function getScheduledInRange(
   // Only reached when no period is chosen; a chosen `to` caps everything below.
   const openEndedCeiling = endOfYearPlusQuarter();
 
-  return db.occurrence.findMany({
+  return withSpan(await db.occurrence.findMany({
     where: {
       workspaceId,
       status: "due",
@@ -440,7 +469,7 @@ export async function getScheduledInRange(
         },
       },
     },
-  });
+  }));
 }
 
 /**

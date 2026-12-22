@@ -13,7 +13,7 @@ import { monthlyDates, neededPerPayment, walk, type Movement } from "../src/lib/
 import { parseNavOrder } from "../src/lib/nav";
 import { cardBalance, cardFigures, paysFrom } from "../src/lib/card";
 import { backupFileName } from "../src/lib/backup-name";
-import { computeInstallment, buildSchedule, installmentPosition } from "../src/lib/installments";
+import { computeInstallment, buildSchedule, installmentPosition, planEnd, planSpans } from "../src/lib/installments";
 
 let passed = 0;
 let failed = 0;
@@ -243,6 +243,22 @@ check("a card pays from its chosen account", paysFrom("a", wallets), "cash");
 check("or the first bank account", paysFrom("b", wallets), "bank");
 check("never an archived one", paysFrom("c", wallets), "bank");
 check("anything else pays for itself", paysFrom("cash", wallets), "cash");
+
+console.log("\nWhen a plan ends, and how many are left");
+// Rebuilt twice: seq has climbed past the count, dates haven't.
+const rebuilt = [
+  { id: "a", seq: 2, status: "paid", dueDate: "2026-11-28" }, { id: "b", seq: 7, status: "paid", dueDate: "2026-12-28" },
+  { id: "d", seq: 9, status: "due", dueDate: "2027-02-28" }, { id: "c", seq: 8, status: "due", dueDate: "2027-01-28" },
+];
+const four = { kind: "installment", endDate: null, count: 4 };
+check("an installment ends on its last unpaid date", planEnd(four, rebuilt), { forever: false, last: "2027-02-28", left: 2 });
+check("a bill with no end goes on forever", planEnd({ kind: "recurring", endDate: null, count: null }, rebuilt), { forever: true, last: null, left: 0 });
+check("one with a number of times doesn't", planEnd({ kind: "recurring", endDate: null, count: 4 }, rebuilt).left, 2);
+check("nor one with an end date", planEnd({ kind: "recurring", endDate: "2027-03-01", count: null }, rebuilt).last, "2027-02-28");
+check("all paid leaves nothing", planEnd(four, rebuilt.slice(0, 2)), { forever: false, last: null, left: 0 });
+const spans = planSpans(four, rebuilt);
+check("places follow the date, not the row number", ["a", "b", "c", "d"].map((id) => spans.get(id)!.place), [1, 2, 3, 4]);
+check("unpaid ones after each", ["a", "b", "c", "d"].map((id) => spans.get(id)!.after), [2, 2, 1, 0]);
 
 console.log("\nMenu order and backup name");
 check("a new screen lands beside its neighbour", parseNavOrder("home.history.transactions.plans.debts.accounts.reports.settings").slice(0, 3), ["home", "overview", "history"]);
