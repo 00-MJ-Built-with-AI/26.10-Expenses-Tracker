@@ -63,7 +63,7 @@ async function main() {
   const area = await db.area.create({ data: { workspaceId: ws, name: "MJ" } });
   const cash = await db.account.create({ data: { workspaceId: ws, name: "Cash" } });
   const card = await db.account.create({ data: { workspaceId: ws, name: "Visa", type: "card" } });
-  const person = await db.person.create({ data: { workspaceId: ws, name: "Huda" } });
+  const person = await db.person.create({ data: { workspaceId: ws, name: "Test Person" } });
   const tx = await db.transaction.create({
     data: { workspaceId: ws, type: "expense", date: "2026-01-01", amount: 5000, currency: "JOD", baseAmount: 5000, accountId: cash.id },
   });
