@@ -11,23 +11,26 @@ import type { JourneyMonth } from "@/lib/journey-walk";
 /**
  * What's in hand as each month begins, green while there's money and red once
  * there isn't. An arrow says the same thing, for anyone who can't tell the two
- * colours apart.
+ * colours apart. With `flow`, what comes in and goes out that month sits below.
  */
 const GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]";
 
 export function MonthStrip({
   months,
+  flow = false,
   onPick,
 }: {
-  months: Array<Pick<JourneyMonth, "start" | "end" | "opening">>;
+  months: Array<Pick<JourneyMonth, "start" | "opening" | "in" | "out">>;
+  flow?: boolean;
   /** On Overview, goes to the month below. Elsewhere, opens Overview. */
   onPick?: (start: string) => void;
 }) {
   const { t, money, month: formatMonth } = useI18n();
+  const signed = (minor: number) => money(minor, { showCurrency: false, signed: true });
 
   return (
     <section>
-      <h2 className="mb-2 px-1 font-semibold">{t.overview.startOfMonth}</h2>
+      <h2 className="mb-2 px-1 font-semibold">{flow ? t.overview.startInOut : t.overview.startOfMonth}</h2>
       <div className={GRID}>
         {months.map((month) => {
           const good = month.opening >= 0;
@@ -44,6 +47,14 @@ export function MonthStrip({
                 <Arrow className="size-3.5 shrink-0" />
                 {money(month.opening, { showCurrency: false })}
               </span>
+              {flow && (
+                <span className="tnum mt-1.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 border-t border-line/60 pt-1.5 text-sm font-medium">
+                  <span className="text-xs font-normal text-muted">{t.overview.in}</span>
+                  <span className={cn("text-end", month.in ? "text-income" : "text-muted")}>{signed(month.in)}</span>
+                  <span className="text-xs font-normal text-muted">{t.overview.out}</span>
+                  <span className={cn("text-end", month.out ? "text-expense" : "text-muted")}>{signed(-month.out)}</span>
+                </span>
+              )}
             </>
           );
           return onPick ? (
@@ -56,45 +67,6 @@ export function MonthStrip({
             </Link>
           );
         })}
-      </div>
-    </section>
-  );
-}
-
-/** What comes in and what goes out, month by month. Tinted by which is bigger. */
-export function FlowStrip({
-  months,
-  onPick,
-}: {
-  months: Array<Pick<JourneyMonth, "start" | "in" | "out">>;
-  onPick: (start: string) => void;
-}) {
-  const { t, money, month: formatMonth } = useI18n();
-  const signed = (minor: number) => money(minor, { showCurrency: false, signed: true });
-
-  return (
-    <section>
-      <h2 className="mb-2 px-1 font-semibold">{t.overview.inAndOut}</h2>
-      <div className={GRID}>
-        {months.map((month) => (
-          <button
-            key={month.start}
-            type="button"
-            onClick={() => onPick(month.start)}
-            className={cn(
-              "block rounded-xl border px-3 py-2 text-start transition hover:brightness-125",
-              month.in >= month.out ? "border-income/30 bg-income-soft" : "border-expense/30 bg-expense-soft",
-            )}
-          >
-            <span className="block truncate text-xs text-muted">{formatMonth(addDays(month.start, 14))}</span>
-            <span className="tnum mt-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 text-sm font-semibold">
-              <span className="text-xs font-normal text-muted">{t.overview.in}</span>
-              <span className={cn("text-end", month.in ? "text-income" : "text-muted")}>{signed(month.in)}</span>
-              <span className="text-xs font-normal text-muted">{t.overview.out}</span>
-              <span className={cn("text-end", month.out ? "text-expense" : "text-muted")}>{signed(-month.out)}</span>
-            </span>
-          </button>
-        ))}
       </div>
     </section>
   );

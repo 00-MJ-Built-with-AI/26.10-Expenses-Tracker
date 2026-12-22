@@ -6,7 +6,7 @@ import { Infinity as Forever, ChevronDown, ChevronsDownUp, ChevronsUpDown, HandC
 
 import { CardColumns } from "@/components/ui/columns";
 import { JourneyChart } from "./journey-chart";
-import { FlowStrip, MonthStrip } from "./month-strip";
+import { MonthStrip } from "./month-strip";
 import { WhatIfPanel } from "./what-if";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
@@ -182,8 +182,7 @@ export function JourneyView({
       />
 
       <JourneyChart journey={journey} baseline={test.on ? real.points : undefined} selected={selected} onSelect={jump} />
-      <MonthStrip months={journey.months} onPick={pick} />
-      <FlowStrip months={journey.months} onPick={pick} />
+      <MonthStrip months={journey.months} flow onPick={pick} />
 
       {undated.count > 0 && (
         <Link
