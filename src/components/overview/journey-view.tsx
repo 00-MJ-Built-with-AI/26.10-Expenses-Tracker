@@ -1,39 +1,123 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { HandCoins } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, HandCoins } from "lucide-react";
 
 import { CardColumns } from "@/components/ui/columns";
 import { JourneyChart } from "./journey-chart";
-import { MonthStrip } from "./month-strip";
+import { FlowStrip, MonthStrip } from "./month-strip";
+import { WhatIfPanel } from "./what-if";
 import { useI18n } from "@/lib/i18n/provider";
 import { displayName } from "@/lib/display";
 import { addDays, type PlainDate } from "@/lib/dates";
+import { toMinor } from "@/lib/money";
 import { cn } from "@/lib/cn";
-import type { Journey, JourneyMonth } from "@/lib/journey";
-
-const RANGES = [6, 12, 24];
+import {
+  buildJourney, lastDay, MAX_MONTHS, monthlyDates, neededPerPayment,
+  type JourneyBase, type JourneyEvent, type JourneyMonth, type Movement,
+} from "@/lib/journey-walk";
+import {
+  CLOSED_COOKIE, formatClosed, formatWhatIf, RANGES, WHAT_IF_COOKIE, type WhatIf,
+} from "@/lib/overview-prefs";
 
 /** The whole road ahead: a line to see its shape, and each month to see why. */
-export function JourneyView({ journey, range, cards }: { journey: Journey; range: number; cards: number }) {
-  const { t, money, date: formatDate } = useI18n();
+export function JourneyView({
+  base,
+  initialRange,
+  initialClosed,
+  initialWhatIf,
+  cards,
+}: {
+  base: JourneyBase;
+  initialRange: number;
+  initialClosed: PlainDate[];
+  initialWhatIf: WhatIf;
+  cards: number;
+}) {
+  const { t, money, currency, date: formatDate } = useI18n();
+  const [range, setRange] = useState(initialRange);
   const [selected, setSelected] = useState<PlainDate | null>(null);
+  const [closed, setClosed] = useState(() => new Set(initialClosed));
+  const [whatIf, setWhatIf] = useState(initialWhatIf);
+  // Typing stays instant; four years of months catch up a moment later.
+  const trying = useDeferredValue(whatIf);
 
-  const scrollTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const real = useMemo(() => buildJourney(base, range), [base, range]);
+  const realFar = useMemo(() => buildJourney(base, MAX_MONTHS), [base]);
+
+  const test = useMemo(() => {
+    const farEnd = lastDay(base.today, base.monthStartDay, MAX_MONTHS);
+    const payDates = monthlyDates(trying.day, base.today, farEnd);
+    const first =
+      payDates.find((date) => trying.first !== null && date.slice(0, 7) >= trying.first) ??
+      // Nothing chosen: the last payment that still arrives in time.
+      payDates.filter((date) => realFar.runsOutOn !== null && date <= realFar.runsOutOn).at(-1) ??
+      payDates[0];
+    const paid = payDates.filter((date) => date >= first);
+    const income: Movement[] =
+      trying.amount > 0
+        ? paid.map((due) => ({
+            key: `test:${due}`, due, kind: "test", title: t.overview.whatIfTitle, titleAr: null,
+            amount: trying.amount, account: null, area: null, href: "",
+          }))
+        : [];
+    const { amount, shortOn } = neededPerPayment(real.points, paid);
+    // A whole number is what anyone would ask for.
+    const unit = toMinor(1, currency);
+    return {
+      payDates,
+      first,
+      shortOn,
+      needed: Math.ceil(amount / unit) * unit,
+      journey: income.length ? buildJourney(base, range, income) : real,
+      runsOutOn: income.length ? buildJourney(base, MAX_MONTHS, income).runsOutOn : realFar.runsOutOn,
+      on: income.length > 0,
+    };
+  }, [base, range, real, realFar, trying, t, currency]);
+
+  const { journey } = test;
+  const { undated } = journey;
+
+  const changeWhatIf = (next: WhatIf) => {
+    setWhatIf(next);
+    // Gone when the browser closes: a test shouldn't greet you next week.
+    document.cookie = `${WHAT_IF_COOKIE}=${formatWhatIf(next)}; path=/; samesite=lax`;
+  };
+
+  const fold = (next: Set<PlainDate>) => {
+    setClosed(next);
+    const known = realFar.months.map((month) => month.start).filter((start) => next.has(start));
+    document.cookie = `${CLOSED_COOKIE}=${formatClosed(known)}; path=/; max-age=31536000; samesite=lax`;
+  };
+  const toggle = (start: PlainDate) => {
+    const next = new Set(closed);
+    if (!next.delete(start)) next.add(start);
+    fold(next);
+  };
+  const reveal = (start: PlainDate, id: string) => {
+    if (closed.has(start)) toggle(start);
+    // Once the month has opened, so there's something to scroll to.
+    requestAnimationFrame(() =>
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" }),
+    );
+  };
 
   // A day with nothing on it leads to the last thing that happened before it:
   // that's what explains the balance on that day.
   const jump = (date: PlainDate) => {
-    const days = journey.months.flatMap((month) => month.events.map((event) => event.date));
-    const target = days.filter((day) => day <= date).at(-1) ?? days[0];
+    const days = journey.months.flatMap((month) => month.events.map((event) => ({ day: event.date, start: month.start })));
+    const target = days.filter(({ day }) => day <= date).at(-1) ?? days[0];
     if (!target) return;
-    setSelected(target);
-    scrollTo(`d-${target}`);
+    setSelected(target.day);
+    reveal(target.start, `d-${target.day}`);
   };
+  const pick = (start: PlainDate) => reveal(start, `m-${start}`);
 
-  const { undated } = journey;
+  const allClosed = journey.months.every((month) => closed.has(month.start));
+  const areas = new Map(
+    journey.months.flatMap((month) => month.events.flatMap((event) => (event.area ? [[event.area.name, event.area]] : []))),
+  );
 
   return (
     <CardColumns
@@ -45,17 +129,20 @@ export function JourneyView({ journey, range, cards }: { journey: Journey; range
             <h1 className="text-xl font-semibold">{t.overview.title}</h1>
             <p className="text-xs text-muted">{t.overview.subtitle}</p>
           </div>
-          <div className="flex gap-1 rounded-lg bg-surface2 p-0.5 text-sm">
+          <div className="flex flex-wrap gap-1 rounded-lg bg-surface2 p-0.5 text-sm">
             {RANGES.map((n) => (
-              <Link
+              <button
                 key={n}
-                href={`/overview?m=${n}`}
-                scroll={false}
-                aria-current={n === range}
+                type="button"
+                aria-pressed={n === range}
+                onClick={() => {
+                  setRange(n);
+                  window.history.replaceState(null, "", `/overview?m=${n}`);
+                }}
                 className={cn("rounded-md px-3 py-1 transition", n === range ? "bg-accent text-white" : "text-muted hover:text-ink")}
               >
                 {t.overview.months(n)}
-              </Link>
+              </button>
             ))}
           </div>
         </div>
@@ -82,8 +169,21 @@ export function JourneyView({ journey, range, cards }: { journey: Journey; range
         />
       </div>
 
-      <JourneyChart journey={journey} selected={selected} onSelect={jump} />
-      <MonthStrip months={journey.months} onPick={(start) => scrollTo(`m-${start}`)} />
+      <WhatIfPanel
+        value={whatIf}
+        onChange={changeWhatIf}
+        payDates={test.payDates}
+        first={test.first}
+        range={range}
+        needed={test.needed}
+        runsOutOn={test.runsOutOn}
+        shortOn={test.shortOn}
+        realRunsOutOn={realFar.runsOutOn}
+      />
+
+      <JourneyChart journey={journey} baseline={test.on ? real.points : undefined} selected={selected} onSelect={jump} />
+      <MonthStrip months={journey.months} onPick={pick} />
+      <FlowStrip months={journey.months} onPick={pick} />
 
       {undated.count > 0 && (
         <Link
@@ -101,12 +201,53 @@ export function JourneyView({ journey, range, cards }: { journey: Journey; range
         </Link>
       )}
 
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-1">
+        <h2 className="font-semibold">{t.overview.byMonth}</h2>
+        <button
+          type="button"
+          onClick={() => {
+            const next = new Set(closed);
+            for (const { start } of journey.months) {
+              if (allClosed) next.delete(start);
+              else next.add(start);
+            }
+            fold(next);
+          }}
+          className="btn-ghost px-3 py-1.5 text-sm"
+        >
+          {allClosed ? <ChevronsUpDown className="size-4" /> : <ChevronsDownUp className="size-4" />}
+          {allClosed ? t.overview.expandAll : t.overview.collapseAll}
+        </button>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          {[...areas.values()].map((area) => (
+            <AreaKey key={area.name} area={area} />
+          ))}
+        </div>
+      </div>
+
       <div className="card-columns">
         {journey.months.map((month) => (
-          <MonthCard key={month.start} month={month} selected={selected} onSelect={setSelected} />
+          <MonthCard
+            key={month.start}
+            month={month}
+            open={!closed.has(month.start)}
+            onToggle={() => toggle(month.start)}
+            selected={selected}
+            onSelect={setSelected}
+          />
         ))}
       </div>
     </CardColumns>
+  );
+}
+
+function AreaKey({ area }: { area: NonNullable<JourneyEvent["area"]> }) {
+  const { locale } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="size-2.5 rounded-sm" style={{ backgroundColor: area.color }} />
+      {displayName(area, locale)}
+    </span>
   );
 }
 
@@ -122,76 +263,121 @@ function Tile({ label, value, note, good }: { label: string; value: ReactNode; n
 
 function MonthCard({
   month,
+  open,
+  onToggle,
   selected,
   onSelect,
 }: {
   month: JourneyMonth;
+  open: boolean;
+  onToggle: () => void;
   selected: PlainDate | null;
   onSelect: (date: PlainDate) => void;
 }) {
-  const { t, locale, money, date: formatDate, month: formatMonth } = useI18n();
+  const { t, money, month: formatMonth } = useI18n();
   const plain = (minor: number) => money(minor, { showCurrency: false });
+  const signed = (minor: number) => money(minor, { showCurrency: false, signed: true });
   const tone = (minor: number) => (minor >= 0 ? "text-income" : "text-expense");
 
   return (
     <section id={`m-${month.start}`} className="card scroll-mt-6 overflow-hidden">
-      <header className={cn("flex items-baseline justify-between px-3 py-2.5", month.opening >= 0 ? "bg-income-soft" : "bg-expense-soft")}>
-        <h3 className="font-semibold">{formatMonth(addDays(month.start, 14))}</h3>
-        <span className="text-xs text-muted">
-          {t.overview.start} <span className={cn("tnum text-base font-semibold", tone(month.opening))}>{plain(month.opening)}</span>
-        </span>
-      </header>
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className={cn(
+            "block w-full px-3 py-2.5 text-start transition hover:brightness-125",
+            month.opening >= 0 ? "bg-income-soft" : "bg-expense-soft",
+          )}
+        >
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+              <ChevronDown className={cn("size-4 shrink-0 text-muted transition", !open && "-rotate-90 rtl:rotate-90")} />
+              <span className="truncate">{formatMonth(addDays(month.start, 14))}</span>
+            </span>
+            <span className="shrink-0 text-xs text-muted">
+              {t.overview.start} <span className={cn("tnum text-base font-semibold", tone(month.opening))}>{plain(month.opening)}</span>
+            </span>
+          </span>
+          <span className="tnum mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-muted">
+            <span>{t.overview.in} <span className={cn("text-sm font-semibold", month.in > 0 && "text-income")}>{signed(month.in)}</span></span>
+            <span>{t.overview.out} <span className={cn("text-sm font-semibold", month.out > 0 && "text-expense")}>{signed(-month.out)}</span></span>
+            <span>{t.overview.end} <span className={cn("text-sm font-semibold", tone(month.closing))}>{plain(month.closing)}</span></span>
+          </span>
+        </button>
+      </h3>
 
-      <div className="px-1.5 py-1">
-        {month.events.length === 0 && <p className="px-2 py-3 text-xs text-muted">{t.overview.nothing}</p>}
-        {month.events.map((event, index) => {
-          const firstOfDay = month.events[index - 1]?.date !== event.date;
-          return (
-            <Link
+      {open && (
+        <div className="flex flex-col gap-0.5 px-1.5 py-1.5">
+          {month.events.length === 0 && <p className="px-2 py-3 text-xs text-muted">{t.overview.nothing}</p>}
+          {month.events.map((event, index) => (
+            <EventRow
               key={event.key}
-              id={firstOfDay ? `d-${event.date}` : undefined}
-              href={event.href}
-              onMouseEnter={() => onSelect(event.date)}
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-2 py-1 text-sm transition hover:bg-surface2",
-                selected === event.date && "bg-accent-soft",
-              )}
-            >
-              <span className="w-12 shrink-0 text-xs text-muted">
-                {firstOfDay ? formatDate(event.date, "short").replace(/[,،]?\s*\d{4}$/, "") : ""}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{locale === "ar" && event.titleAr ? event.titleAr : event.title}</span>
-                <span className="block truncate text-[11px] text-muted">
-                  {[
-                    event.lateSince && t.overview.late(formatDate(event.lateSince, "short")),
-                    event.account && displayName(event.account, locale),
-                    event.category && displayName(event.category, locale),
-                    event.area && displayName(event.area, locale),
-                    t.overview.leaves(plain(event.balance)),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </span>
-              <span className={cn("tnum shrink-0 font-medium", tone(event.amount))}>
-                {event.amount > 0 && "+"}
-                {plain(event.amount)}
-              </span>
-            </Link>
-          );
-        })}
-      </div>
-
-      <footer className="flex items-baseline justify-between border-t border-line px-3 py-2 text-xs text-muted">
-        <span className="tnum flex gap-3">
-          <span>{t.overview.in} +{plain(month.in)}</span>
-          <span>{t.overview.out} −{plain(month.out)}</span>
-        </span>
-        <span>
-          {t.overview.end} <span className={cn("tnum text-sm font-semibold", tone(month.closing))}>{plain(month.closing)}</span>
-        </span>
-      </footer>
+              event={event}
+              firstOfDay={month.events[index - 1]?.date !== event.date}
+              selected={selected === event.date}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
+}
+
+/** One bill, debt or payment, on the colour of the area it belongs to. */
+function EventRow({
+  event,
+  firstOfDay,
+  selected,
+  onSelect,
+}: {
+  event: JourneyEvent;
+  firstOfDay: boolean;
+  selected: boolean;
+  onSelect: (date: PlainDate) => void;
+}) {
+  const { t, locale, money, date: formatDate } = useI18n();
+  const plain = (minor: number) => money(minor, { showCurrency: false });
+  const colour = event.area?.color;
+
+  const props = {
+    id: firstOfDay ? `d-${event.date}` : undefined,
+    onMouseEnter: () => onSelect(event.date),
+    style: colour
+      ? { backgroundColor: `color-mix(in srgb, ${colour} 16%, transparent)`, borderInlineStartColor: colour }
+      : undefined,
+    className: cn(
+      "flex items-center gap-2 rounded-lg border-s-[3px] border-transparent px-2 py-1 text-sm transition hover:brightness-125",
+      event.kind === "test" && "border-dashed border-accent bg-accent-soft",
+      !colour && event.kind !== "test" && "hover:bg-surface2",
+      selected && "ring-1 ring-inset ring-accent",
+    ),
+  };
+  const body = (
+    <>
+      <span className="w-12 shrink-0 text-xs text-muted">
+        {firstOfDay ? formatDate(event.date, "short").replace(/[,،]?\s*\d{4}$/, "") : ""}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{locale === "ar" && event.titleAr ? event.titleAr : event.title}</span>
+        <span className="block truncate text-[11px] text-muted">
+          {[
+            event.lateSince && t.overview.late(formatDate(event.lateSince, "short")),
+            event.account && displayName(event.account, locale),
+            event.category && displayName(event.category, locale),
+            event.area && displayName(event.area, locale),
+            t.overview.leaves(plain(event.balance)),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </span>
+      <span className={cn("tnum shrink-0 font-medium", event.amount >= 0 ? "text-income" : "text-expense")}>
+        {money(event.amount, { showCurrency: false, signed: true })}
+      </span>
+    </>
+  );
+  return event.href ? <Link href={event.href} {...props}>{body}</Link> : <div {...props}>{body}</div>;
 }

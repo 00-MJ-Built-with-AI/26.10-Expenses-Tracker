@@ -1,6 +1,6 @@
 import { CardColumns } from "@/components/ui/columns";
 import { cardColumns } from "@/lib/layout-prefs";
-import { AccountPanel } from "@/components/accounts/account-panel";
+import { AccountGrid } from "@/components/accounts/account-grid";
 import { AddAccountButton } from "@/components/settings/account-manager";
 import { getAccountOverview } from "@/lib/accounts";
 import { getDictionary } from "@/lib/i18n";
@@ -30,11 +30,7 @@ export default async function AccountsPage() {
         </p>
       )}
 
-      <div className="card-columns">
-        {accounts.map((account) => (
-          <AccountPanel key={account.id} account={account} />
-        ))}
-      </div>
+      <AccountGrid accounts={accounts} />
       </CardColumns>
     </main>
   );

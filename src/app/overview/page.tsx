@@ -1,23 +1,33 @@
+import { cookies } from "next/headers";
+
 import { JourneyView } from "@/components/overview/journey-view";
-import { getJourney } from "@/lib/journey";
+import { getJourneyBase } from "@/lib/journey";
+import { MAX_MONTHS } from "@/lib/journey-walk";
 import { cardColumns } from "@/lib/layout-prefs";
+import { CLOSED_COOKIE, parseClosed, parseWhatIf, RANGES, WHAT_IF_COOKIE } from "@/lib/overview-prefs";
 import { ensureHorizon } from "@/lib/plans/service";
 import { getWorkspace } from "@/lib/workspace";
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const [workspace, params] = await Promise.all([getWorkspace(), searchParams]);
-  const range = [6, 12, 24].find((n) => String(n) === params.m) ?? 12;
+  const [workspace, params, store] = await Promise.all([getWorkspace(), searchParams, cookies()]);
+  await ensureHorizon(workspace.id, workspace.horizonMonths);
 
-  // Bills with no end only have rows so far ahead; make sure they reach.
-  await ensureHorizon(workspace.id, Math.max(workspace.horizonMonths, range + 1));
-  const [journey, cards] = await Promise.all([
-    getJourney(workspace.id, workspace.monthStartDay, range),
+  // Always the whole four years: the screen decides how much to show, so
+  // changing the range or trying out an income never waits for the server.
+  const [base, cards] = await Promise.all([
+    getJourneyBase(workspace.id, workspace.monthStartDay, MAX_MONTHS),
     cardColumns("overview", 4),
   ]);
 
   return (
     <main className="pb-6">
-      <JourneyView journey={journey} range={range} cards={cards} />
+      <JourneyView
+        base={base}
+        initialRange={RANGES.find((n) => String(n) === params.m) ?? 12}
+        initialClosed={parseClosed(store.get(CLOSED_COOKIE)?.value)}
+        initialWhatIf={parseWhatIf(store.get(WHAT_IF_COOKIE)?.value)}
+        cards={cards}
+      />
     </main>
   );
 }

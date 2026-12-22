@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
 import { daysBetween, addDays, parts, type PlainDate } from "@/lib/dates";
 import { toMajor, toMinor } from "@/lib/money";
-import type { Journey, JourneyEvent } from "@/lib/journey";
+import type { Journey, JourneyEvent, JourneyPoint } from "@/lib/journey-walk";
 
 /** Checked for contrast and colour-blind separation on the card's own surface. */
 const MAIN = "#5b73f5";
@@ -42,10 +42,13 @@ function at(line: Dot[], date: PlainDate): number | null {
  */
 export function JourneyChart({
   journey,
+  baseline,
   selected,
   onSelect,
 }: {
   journey: Journey;
+  /** The real line, while an income is being tried out. */
+  baseline?: JourneyPoint[];
   selected: PlainDate | null;
   onSelect: (date: PlainDate) => void;
 }) {
@@ -66,16 +69,20 @@ export function JourneyChart({
     const past: Dot[] = journey.past.map((p) => ({ date: p.date, value: p.balance }));
     const ahead: Dot[] = journey.points.map((p) => ({ date: p.date, value: p.balance }));
     const main = [...past.filter((p) => p.date < journey.today), ...ahead];
-    const second: Dot[] = journey.points.map((p) => ({ date: p.date, value: p.withoutDebts }));
-    const hasDebts = journey.points.some((p) => p.balance !== p.withoutDebts);
+    const second: Dot[] = baseline
+      ? baseline.map((p) => ({ date: p.date, value: p.balance }))
+      : journey.points.map((p) => ({ date: p.date, value: p.withoutDebts }));
+    const hasSecond = !!baseline || journey.points.some((p) => p.balance !== p.withoutDebts);
 
     const events = new Map<PlainDate, JourneyEvent[]>();
     for (const month of journey.months) {
       for (const event of month.events) events.set(event.date, [...(events.get(event.date) ?? []), event]);
     }
-    const values = [...main, ...(hasDebts ? second : [])].map((p) => p.value);
-    return { main, second, hasDebts, events, min: Math.min(0, ...values), max: Math.max(0, ...values) };
-  }, [journey]);
+    const values = [...main, ...(hasSecond ? second : [])].map((p) => p.value);
+    return { main, second, hasSecond, events, min: Math.min(0, ...values), max: Math.max(0, ...values) };
+  }, [journey, baseline]);
+  const mainLabel = baseline ? t.overview.withTest : t.overview.withDebts;
+  const secondLabel = baseline ? t.overview.withoutTest : t.overview.withoutDebts;
 
   const from = model.main[0].date;
   const days = Math.max(1, daysBetween(from, journey.until));
@@ -143,10 +150,10 @@ export function JourneyChart({
     <section className="card p-4">
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 className="font-semibold">{t.overview.chartTitle}</h2>
-        {model.hasDebts && (
+        {model.hasSecond && (
           <div className="flex gap-4 text-xs text-muted">
-            <Key colour={MAIN} label={t.overview.withDebts} />
-            <Key colour={SECOND} label={t.overview.withoutDebts} />
+            <Key colour={MAIN} label={mainLabel} />
+            <Key colour={SECOND} label={secondLabel} />
           </div>
         )}
       </div>
@@ -210,7 +217,7 @@ export function JourneyChart({
               {t.overview.today}
             </text>
 
-            {model.hasDebts && <path d={step(model.second)} fill="none" stroke={SECOND} strokeWidth={2} strokeLinejoin="round" />}
+            {model.hasSecond && <path d={step(model.second)} fill="none" stroke={SECOND} strokeWidth={2} strokeLinejoin="round" />}
             <path d={mainPath} fill="none" stroke={MAIN} strokeWidth={2} strokeLinejoin="round" />
 
             {/* The day it runs out is the one point everybody is looking for. */}
@@ -221,7 +228,7 @@ export function JourneyChart({
             {cursor && readout?.balance != null && (
               <g pointerEvents="none">
                 <line x1={x(cursor)} x2={x(cursor)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="rgb(var(--text))" strokeWidth={1} opacity={0.5} />
-                {model.hasDebts && readout.second !== null && (
+                {model.hasSecond && readout.second !== null && (
                   <circle cx={x(cursor)} cy={y(readout.second)} r={4} fill={SECOND} stroke="rgb(var(--surface))" strokeWidth={2} />
                 )}
                 <circle cx={x(cursor)} cy={y(readout.balance)} r={5} fill={MAIN} stroke="rgb(var(--surface))" strokeWidth={2} />
@@ -237,9 +244,9 @@ export function JourneyChart({
             className="pointer-events-none absolute top-6 z-10 w-60 rounded-xl border border-line bg-surface2 p-3 text-xs shadow-2xl"
           >
             <div className="mb-1.5 text-muted">{formatDate(hover, "medium")}</div>
-            <Reading colour={MAIN} value={money(readout.balance)} label={t.overview.withDebts} />
-            {model.hasDebts && readout.second !== null && (
-              <Reading colour={SECOND} value={money(readout.second)} label={t.overview.withoutDebts} />
+            <Reading colour={MAIN} value={money(readout.balance)} label={mainLabel} />
+            {model.hasSecond && readout.second !== null && (
+              <Reading colour={SECOND} value={money(readout.second)} label={secondLabel} />
             )}
             {readout.events.length > 0 && (
               <div className="mt-2 flex flex-col gap-0.5 border-t border-line pt-2">

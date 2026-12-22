@@ -22,13 +22,9 @@ export async function getPickerData(workspaceId: string) {
         icon: true, color: true, creditLimit: true, payFromAccountId: true,
       },
     }),
-    // Alphabetical, not creation order. These are short codes — MJ, HM, JOB,
-    // MA — and a list in the order they happened to be added is a list you have
-    // to read all of. The Areas settings screen still uses `sortOrder`, because
-    // there the order is yours to arrange.
     db.area.findMany({
       where: { workspaceId, archived: false },
-      orderBy: [{ name: "asc" }],
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, nameAr: true, color: true, icon: true },
     }),
     db.category.findMany({
@@ -65,7 +61,7 @@ export async function getPickerData(workspaceId: string) {
     db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { defaultAreaId: true } }),
     db.person.findMany({
       where: { workspaceId, archived: false },
-      orderBy: { name: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true },
     }),
   ]);
@@ -522,7 +518,7 @@ export async function getOpenDebts(
 export const DEBT_SELECT = {
   id: true, personId: true, direction: true, amount: true, settledAmount: true,
   currency: true, date: true, dueDate: true, settledDate: true, note: true,
-  accountId: true, areaId: true,
+  accountId: true, areaId: true, sortOrder: true,
   person: { select: { name: true } },
   account: { select: { id: true, name: true, nameAr: true, shortName: true, icon: true, color: true } },
   area: { select: { id: true, name: true, nameAr: true, color: true } },

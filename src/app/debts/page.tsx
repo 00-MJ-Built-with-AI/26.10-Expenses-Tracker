@@ -11,7 +11,7 @@ export default async function DebtsPage() {
     where: { workspaceId: workspace.id, archived: false },
     orderBy: { name: "asc" },
     select: {
-      id: true, name: true, phone: true, note: true,
+      id: true, name: true, phone: true, note: true, sortOrder: true,
       entries: {
         orderBy: { date: "desc" },
         select: DEBT_SELECT,

@@ -125,6 +125,7 @@ type Options = {
   verb: Verb;
   /** The kind of row the action is about; picks the headline from the rest. */
   entity: TrackedEntity;
+  rowId?: string;
 };
 
 /**
@@ -149,7 +150,8 @@ async function store(options: Options, before: Snapshot, after: Snapshot) {
   const changes = diff(before, after);
   if (changes.length === 0) return;
 
-  const headline = changes.find((change) => change.entity === options.entity) ?? changes[0];
+  const own = changes.filter((change) => change.entity === options.entity);
+  const headline = own.find((change) => change.rowId === options.rowId) ?? own[0] ?? changes[0];
 
   await db.changeSet.create({
     data: {
@@ -336,12 +338,12 @@ const VISIBLE: Partial<Record<TrackedEntity, string[]>> = {
   Occurrence: ["status", "dueDate", "plannedAmount"],
   DebtEntry: [
     "personId", "direction", "amount", "settledAmount", "date", "dueDate", "settledDate",
-    "accountId", "areaId", "note",
+    "accountId", "areaId", "note", "sortOrder",
   ],
-  Account: ["name", "shortName", "openingBalance", "creditLimit", "statementDay", "dueDay", "payFromAccountId", "archived"],
-  Area: ["name", "archived"],
-  Category: ["name", "parentId", "archived"],
-  Person: ["name", "phone"],
+  Account: ["name", "shortName", "openingBalance", "creditLimit", "statementDay", "dueDay", "payFromAccountId", "archived", "sortOrder"],
+  Area: ["name", "archived", "sortOrder"],
+  Category: ["name", "parentId", "archived", "sortOrder"],
+  Person: ["name", "phone", "sortOrder"],
   Budget: ["amount"],
   Template: ["title", "amount"],
 };
@@ -444,6 +446,8 @@ export async function getHistory(
     const after = main?.after ? (JSON.parse(main.after) as Row) : null;
 
     const fields = (VISIBLE[main?.entity as TrackedEntity] ?? [])
+      // Where something sits is only news when it moved.
+      .filter((field) => field !== "sortOrder" || (before && after))
       .filter((field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after?.[field] ?? null))
       .map((field) => ({ field, before: value(field, before), after: value(field, after) }))
       .filter((change) => change.before !== null || change.after !== null);

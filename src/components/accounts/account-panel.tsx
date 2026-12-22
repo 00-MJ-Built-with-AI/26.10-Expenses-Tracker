@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Pencil, Plus } from "lucide-react";
@@ -19,7 +19,16 @@ import type { AccountOverview } from "@/lib/accounts";
  * One account at a glance: what's in it (or owed on it), what's left of the
  * limit, and which plans are paid from it with how much of each remains.
  */
-export function AccountPanel({ account, linked = true }: { account: AccountOverview; linked?: boolean }) {
+export function AccountPanel({
+  account,
+  linked = true,
+  grip,
+}: {
+  account: AccountOverview;
+  linked?: boolean;
+  /** Handle for dragging it among the others. */
+  grip?: ReactNode;
+}) {
   const { t, locale, money, date: formatDate } = useI18n();
   const quickAdd = useQuickAdd();
   const [editing, setEditing] = useState(false);
@@ -32,6 +41,7 @@ export function AccountPanel({ account, linked = true }: { account: AccountOverv
   return (
     <section className="card flex flex-col gap-3 p-4">
       <header className="flex items-center gap-3">
+        {grip}
         <IconBadge name={account.icon} color={account.color} />
         <div className="min-w-0 flex-1">
           {linked ? (

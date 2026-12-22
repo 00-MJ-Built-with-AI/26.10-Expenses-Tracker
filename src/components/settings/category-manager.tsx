@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArchiveRestore, Plus, Trash2 } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { IconBadge } from "@/components/ui/icon";
+import { Grip, lifted, useSortable } from "@/components/ui/sortable";
 import { OptionPicker, type Option } from "@/components/ui/option-picker";
 import { AppearancePicker, PALETTE } from "./appearance-picker";
 import { removeCategory, restoreCategory, saveCategory } from "@/app/actions/taxonomy";
@@ -37,6 +38,7 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
   const archived = categories.filter((category) => category.archived);
   const parents = active.filter((category) => !category.parentId);
   const childrenOf = (id: string) => active.filter((category) => category.parentId === id);
+  const sort = useSortable("Category", parents.map((parent) => parent.id));
 
   return (
     <>
@@ -53,18 +55,19 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
         )}
 
         <div className="gap-3 md:columns-2 2xl:columns-3">
-        {parents.map((parent) => {
-          const children = childrenOf(parent.id);
+        {sort.order.map((id) => {
+          const parent = parents.find((p) => p.id === id);
+          if (!parent) return null;
+          const children = childrenOf(id);
           return (
-            <div key={parent.id} className="card mb-3 break-inside-avoid p-1">
-              <Row category={parent} onClick={() => setEditing(parent)} strong />
-              {children.length > 0 && (
-                <div className="ms-6 border-s border-line/60 ps-1">
-                  {children.map((child) => (
-                    <Row key={child.id} category={child} onClick={() => setEditing(child)} />
-                  ))}
-                </div>
-              )}
+            <div key={id} {...sort.item(id)} className={cn("card mb-3 break-inside-avoid p-1", lifted(sort, id))}>
+              <Row
+                category={parent}
+                onClick={() => setEditing(parent)}
+                strong
+                grip={<Grip sort={sort} id={id} className="ms-1" />}
+              />
+              {children.length > 0 && <Children items={children} onEdit={setEditing} />}
             </div>
           );
         })}
@@ -121,28 +124,50 @@ export function CategoryManager({ categories }: { categories: CategoryRecord[] }
   );
 }
 
+/** What's inside one group, ordered among themselves. */
+function Children({ items, onEdit }: { items: CategoryRecord[]; onEdit: (category: CategoryRecord) => void }) {
+  const sort = useSortable("Category", items.map((item) => item.id));
+  return (
+    <div className="ms-6 border-s border-line/60 ps-1">
+      {sort.order.map((id) => {
+        const child = items.find((item) => item.id === id);
+        return child ? (
+          <div key={id} {...sort.item(id)} className={cn("rounded-xl", lifted(sort, id))}>
+            <Row category={child} onClick={() => onEdit(child)} grip={<Grip sort={sort} id={id} className="ms-1" />} />
+          </div>
+        ) : null;
+      })}
+    </div>
+  );
+}
+
 function Row({
   category,
   onClick,
   strong,
+  grip,
 }: {
+  grip: ReactNode;
   category: CategoryRecord;
   onClick: () => void;
   strong?: boolean;
 }) {
   const { locale } = useI18n();
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-start transition active:bg-surface2"
-    >
-      <IconBadge name={category.icon} color={category.color} size="sm" />
-      <span className={cn("min-w-0 flex-1 truncate", strong && "font-medium")}>
-        {displayName(category, locale)}
-      </span>
-      <span className="tnum text-xs text-muted">{category._count.transactions}</span>
-    </button>
+    <div className="flex items-center rounded-xl transition hover:bg-surface2">
+      {grip}
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-start"
+      >
+        <IconBadge name={category.icon} color={category.color} size="sm" />
+        <span className={cn("min-w-0 flex-1 truncate", strong && "font-medium")}>
+          {displayName(category, locale)}
+        </span>
+        <span className="tnum text-xs text-muted">{category._count.transactions}</span>
+      </button>
+    </div>
   );
 }
 

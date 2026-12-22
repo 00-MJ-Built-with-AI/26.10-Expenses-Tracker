@@ -9,7 +9,7 @@
 import { formatMoney, parseAmount, splitEvenly, toMinor, convert } from "../src/lib/money";
 import { cycleRange, addMonths, monthWithAnchorDay } from "../src/lib/dates";
 import { generateOccurrences, describeRule, occurrencesPerYear } from "../src/lib/recurrence";
-import { walk, type Movement } from "../src/lib/journey";
+import { monthlyDates, neededPerPayment, walk, type Movement } from "../src/lib/journey-walk";
 import { parseNavOrder } from "../src/lib/nav";
 import { cardBalance, cardFigures, paysFrom } from "../src/lib/card";
 import { backupFileName } from "../src/lib/backup-name";
@@ -212,6 +212,20 @@ check("nothing past the end is counted", trip.points.at(-1), { date: "2027-03-31
 check("four months, December to March", trip.months.map((m) => m.start), ["2026-12-01", "2027-01-01", "2027-02-01", "2027-03-01"]);
 const cycle = walk({ balance: 0, from: "2026-12-22", until: "2027-01-24", movements: [], monthStartDay: 25 });
 check("a salary-day month is respected", cycle.months.map((m) => m.start), ["2026-11-25", "2026-12-25"]);
+
+console.log("\nTrying out a monthly income");
+check("the 31st lands on the last day of shorter months", monthlyDates(31, "2026-12-22", "2027-04-30"), ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+check("a day already gone this month starts next month", monthlyDates(5, "2026-12-22", "2027-02-10"), ["2027-01-05", "2027-02-05"]);
+const debtsAhead = [{ date: "2027-01-01", balance: 100 }, { date: "2027-02-10", balance: -300 }, { date: "2027-03-20", balance: -900 }];
+check("three payments must cover the 900 dip", neededPerPayment(debtsAhead, ["2027-01-05", "2027-02-05", "2027-03-05"]), { amount: 300, shortOn: null });
+check("starting later costs more each time", neededPerPayment(debtsAhead, ["2027-02-05", "2027-03-05"]), { amount: 450, shortOn: null });
+check("too late: it dips before the first payment", neededPerPayment(debtsAhead, ["2027-03-05"]), { amount: 900, shortOn: "2027-02-10" });
+check("enough already needs nothing", neededPerPayment([{ date: "2027-01-01", balance: 5 }], ["2027-01-05"]), { amount: 0, shortOn: null });
+const bills = ["2027-01-10", "2027-02-10", "2027-03-10"].map((due) => move(due, due, -500));
+const pay = monthlyDates(1, "2026-12-22", "2027-03-31");
+const least = neededPerPayment(walk({ balance: 200, from: "2026-12-22", until: "2027-03-31", movements: bills }).points, pay).amount;
+const withIncome = (amount: number) => walk({ balance: 200, from: "2026-12-22", until: "2027-03-31", movements: [...bills, ...pay.map((due) => move(`t${due}`, due, amount))] }).runsOutOn;
+check("the amount it asks for is enough, and one less isn't", [withIncome(least), withIncome(least - 1)], [null, "2027-03-10"]);
 
 console.log("\nCredit cards — owed is what's left on the plans inside");
 const visa = (left: number, opening = 0) => cardFigures({ type: "card", creditLimit: 1500_000, balance: cardBalance(opening, left) });

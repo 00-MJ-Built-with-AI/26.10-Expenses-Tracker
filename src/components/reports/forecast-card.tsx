@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/cn";
-import type { JourneyMonth } from "@/lib/journey";
+import type { JourneyMonth } from "@/lib/journey-walk";
 
 export function ForecastCard({
   startingBalance,

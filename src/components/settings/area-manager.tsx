@@ -6,6 +6,7 @@ import { ArchiveRestore, Plus, Trash2 } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { IconBadge } from "@/components/ui/icon";
+import { Grip, lifted, useSortable } from "@/components/ui/sortable";
 import { AppearancePicker, PALETTE } from "./appearance-picker";
 import { removeArea, restoreArea, saveArea } from "@/app/actions/taxonomy";
 import { useI18n } from "@/lib/i18n/provider";
@@ -31,6 +32,7 @@ export function AreaManager({ areas }: { areas: AreaRecord[] }) {
 
   const active = areas.filter((area) => !area.archived);
   const archived = areas.filter((area) => area.archived);
+  const sort = useSortable("Area", active.map((area) => area.id));
 
   return (
     <>
@@ -47,18 +49,27 @@ export function AreaManager({ areas }: { areas: AreaRecord[] }) {
         )}
 
         <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
-          {active.map((area) => (
-            <button
-              key={area.id}
-              type="button"
-              onClick={() => setEditing(area)}
-              className="card flex w-full items-center gap-3 px-3 py-2.5 text-start transition hover:border-accent/40"
-            >
-              <IconBadge name={area.icon} color={area.color} />
-              <span className="min-w-0 flex-1 truncate font-medium">{displayName(area, locale)}</span>
-              <span className="tnum text-xs text-muted">{area._count.transactions}</span>
-            </button>
-          ))}
+          {sort.order.map((id) => {
+            const area = active.find((a) => a.id === id);
+            return area ? (
+              <div
+                key={id}
+                {...sort.item(id)}
+                className={cn("card flex items-center gap-2 ps-3 transition hover:border-accent/40", lifted(sort, id))}
+              >
+                <Grip sort={sort} id={id} />
+                <button
+                  type="button"
+                  onClick={() => setEditing(area)}
+                  className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pe-3 text-start"
+                >
+                  <IconBadge name={area.icon} color={area.color} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{displayName(area, locale)}</span>
+                  <span className="tnum text-xs text-muted">{area._count.transactions}</span>
+                </button>
+              </div>
+            ) : null;
+          })}
         </div>
 
         {archived.length > 0 && (

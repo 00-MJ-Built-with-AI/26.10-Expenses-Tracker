@@ -6,6 +6,7 @@ import { ArchiveRestore, Plus, Trash2 } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { IconBadge } from "@/components/ui/icon";
+import { Grip, lifted, useSortable } from "@/components/ui/sortable";
 import { AppearancePicker, PALETTE } from "./appearance-picker";
 import { removeAccount, restoreAccount, saveAccount } from "@/app/actions/taxonomy";
 import { useI18n } from "@/lib/i18n/provider";
@@ -44,6 +45,7 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
 
   const active = accounts.filter((account) => !account.archived);
   const archived = accounts.filter((account) => account.archived);
+  const sort = useSortable("Account", active.map((account) => account.id));
 
   return (
     <>
@@ -60,15 +62,22 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
         )}
 
         <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
-          {active.map((account) => {
+          {sort.order.map((id) => {
+            const account = active.find((a) => a.id === id);
+            if (!account) return null;
             const available = cardFigures(account)?.left ?? null;
 
             return (
+              <div
+                key={id}
+                {...sort.item(id)}
+                className={cn("card flex items-center gap-2 ps-3 transition hover:border-accent/40", lifted(sort, id))}
+              >
+              <Grip sort={sort} id={id} />
               <button
-                key={account.id}
                 type="button"
                 onClick={() => setEditing(account)}
-                className="card flex w-full items-center gap-3 px-3 py-2.5 text-start transition hover:border-accent/40"
+                className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pe-3 text-start"
               >
                 <IconBadge name={account.icon} color={account.color} />
                 <span className="min-w-0 flex-1">
@@ -93,6 +102,7 @@ export function AccountManager({ accounts }: { accounts: AccountRecord[] }) {
                   {money(account.balance, { currency: account.currency, showCurrency: false })}
                 </span>
               </button>
+              </div>
             );
           })}
         </div>

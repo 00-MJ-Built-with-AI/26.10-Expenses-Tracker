@@ -6,7 +6,7 @@ import { CalendarX2, ShieldCheck, TrendingDown } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/cn";
 import { relativeDays } from "@/lib/dates";
-import type { Journey } from "@/lib/journey";
+import type { Journey } from "@/lib/journey-walk";
 
 /**
  * "I have 10k — until when?"

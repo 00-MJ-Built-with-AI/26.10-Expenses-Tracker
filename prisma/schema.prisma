@@ -461,6 +461,8 @@ model Person {
   name        String
   phone       String?
   note        String?
+  /// Place in your own order. 0 = never arranged, so sorted by date.
+  sortOrder   Int     @default(0)
   archived    Boolean @default(false)
 
   createdAt DateTime @default(now())
@@ -490,6 +492,8 @@ model DebtEntry {
   note        String?
   /// How much of `amount` has been repaid so far, in minor units.
   settledAmount Int @default(0)
+  /// Place among this person's debts. 0 = never arranged, so sorted by date.
+  sortOrder     Int @default(0)
   /// Set when the debt was created from, or settled by, a real transaction.
   transactionId String?
   /// Which account and area this debt belongs to. Labels only — a debt is not a

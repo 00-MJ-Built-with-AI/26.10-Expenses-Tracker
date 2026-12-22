@@ -15,6 +15,9 @@ import type { ActionResult } from "./transactions";
 
 const plainDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+/** The end of an order somebody arranged; still unarranged (0) if nobody has. */
+const after = ({ _max }: { _max: { sortOrder: number | null } }) => (_max.sortOrder ? _max.sortOrder + 1 : 0);
+
 export async function savePerson(id: string | null, raw: unknown): Promise<ActionResult<{ id: string }>> {
   return tracked<ActionResult<{ id: string }>>(id ? "update" : "create", "Person", async () => {
     const parsed = z
@@ -35,7 +38,14 @@ export async function savePerson(id: string | null, raw: unknown): Promise<Actio
 
     const person = id
       ? await db.person.update({ where: { id }, data, select: { id: true } })
-      : await db.person.create({ data: { ...data, workspaceId: workspace.id }, select: { id: true } });
+      : await db.person.create({
+          data: {
+            ...data,
+            workspaceId: workspace.id,
+            sortOrder: after(await db.person.aggregate({ where: { workspaceId: workspace.id }, _max: { sortOrder: true } })),
+          },
+          select: { id: true },
+        });
 
     revalidatePath("/", "layout");
     return { ok: true, data: person };
@@ -126,6 +136,12 @@ export async function saveDebt(id: string | null, raw: unknown): Promise<ActionR
           // A debt can be entered already settled — recording one from months ago.
           settledAmount: input.settledDate ? input.amount : 0,
           settledDate: input.settledDate ?? null,
+          sortOrder: after(
+            await db.debtEntry.aggregate({
+              where: { personId: input.personId, direction: input.direction },
+              _max: { sortOrder: true },
+            }),
+          ),
         },
       });
     }

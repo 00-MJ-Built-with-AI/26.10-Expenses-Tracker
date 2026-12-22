@@ -23,6 +23,7 @@ export const en = {
   },
 
   common: {
+    dragToOrder: "Drag to reorder (or arrow keys)",
     save: "Save",
     saving: "Saving…",
     cancel: "Cancel",
@@ -459,6 +460,7 @@ export const en = {
   },
 
   debts: {
+    sortByDate: "Sort by date",
     title: "Debts",
     subtitle: "Who owes whom",
     newPerson: "New person",
@@ -568,6 +570,29 @@ export const en = {
     undated: (n: number) => (n === 1 ? "1 debt has no date" : `${n} debts have no date`),
     undatedBody: "so they can't be placed here. Give them one in Debts to include them.",
     chartHint: "Point at the line to see a day. Click it to jump to that day below.",
+    inAndOut: "Money in and out each month",
+    byMonth: "Month by month",
+    collapseAll: "Collapse all",
+    expandAll: "Expand all",
+    whatIf: "What if I got a monthly income?",
+    whatIfHint: "Only a test. It changes this screen, never your accounts.",
+    whatIfAmount: "Amount a month",
+    whatIfDay: "On day",
+    whatIfFirst: "First payment",
+    whatIfTitle: "Test income",
+    less: "Less",
+    more: "More",
+    clearTest: "Clear test",
+    useNeeded: "Try it",
+    need: (months: number) => `To stay above zero for ${months} months, you need`,
+    aMonth: "a month",
+    alreadyEnough: (months: number) => `Your money already lasts ${months} months.`,
+    lastsUntil: "Your money lasts until",
+    lastsAll: "Your money lasts all 48 months.",
+    without: (date: string) => `without it: ${date}`,
+    shortFirst: (date: string) => `It runs out on ${date}, before the first payment. Start earlier.`,
+    withTest: "With the test income",
+    withoutTest: "Without it",
   },
 
   history: {
@@ -597,7 +622,7 @@ export const en = {
       direction: "Who owes", payee: "Payee", note: "Note", title: "Name", name: "Name",
       shortName: "Short name", count: "Payments", status: "Status", isSubscription: "Subscription",
       freq: "Repeats", interval: "Every", statementDay: "Statement day", dueDay: "Due day",
-      archived: "Archived", phone: "Phone",
+      archived: "Archived", phone: "Phone", sortOrder: "Position",
     } as Record<string, string>,
     values: {
       expense: "Expense", income: "Income", transfer: "Transfer", adjustment: "Adjustment",
@@ -666,6 +691,7 @@ export const ar: Dictionary = {
   },
 
   common: {
+    dragToOrder: "اسحب للترتيب (أو الأسهم)",
     save: "حفظ",
     saving: "جارٍ الحفظ…",
     cancel: "إلغاء",
@@ -1102,6 +1128,7 @@ export const ar: Dictionary = {
   },
 
   debts: {
+    sortByDate: "رتّب حسب الموعد",
     title: "الديون",
     subtitle: "مين إله ومين عليه",
     newPerson: "شخص جديد",
@@ -1211,6 +1238,29 @@ export const ar: Dictionary = {
     undated: (n: number) => (n === 1 ? "دين واحد بدون موعد" : `${n} ديون بدون موعد`),
     undatedBody: "فما بينعرف وين تنحط. حدد موعد من الديون لتنحسب.",
     chartHint: "أشّر على الخط لتشوف يوم معين. اكبس عليه لتروح لهداك اليوم تحت.",
+    inAndOut: "الداخل والخارج كل شهر",
+    byMonth: "شهر بشهر",
+    collapseAll: "طوي الكل",
+    expandAll: "فتح الكل",
+    whatIf: "لو إجاني دخل شهري؟",
+    whatIfHint: "تجربة بس. بتغيّر هالشاشة وما بتلمس حساباتك.",
+    whatIfAmount: "المبلغ بالشهر",
+    whatIfDay: "يوم",
+    whatIfFirst: "أول دفعة",
+    whatIfTitle: "دخل تجريبي",
+    less: "أقل",
+    more: "أكثر",
+    clearTest: "إلغاء التجربة",
+    useNeeded: "جرّبه",
+    need: (months: number) => `لتضل فوق الصفر ${months} شهر، بدك`,
+    aMonth: "بالشهر",
+    alreadyEnough: (months: number) => `مصاريك بتكفي ${months} شهر أصلاً.`,
+    lastsUntil: "مصاريك بتكفي لحد",
+    lastsAll: "مصاريك بتكفي كل الـ48 شهر.",
+    without: (date: string) => `بدونه: ${date}`,
+    shortFirst: (date: string) => `بتخلص يوم ${date}، قبل أول دفعة. ابدأ أبكر.`,
+    withTest: "مع الدخل التجريبي",
+    withoutTest: "بدونه",
   },
 
   history: {
@@ -1239,7 +1289,7 @@ export const ar: Dictionary = {
       direction: "مين عليه", payee: "الجهة", note: "ملاحظة", title: "الاسم", name: "الاسم",
       shortName: "الاسم المختصر", count: "الدفعات", status: "الحالة", isSubscription: "اشتراك",
       freq: "التكرار", interval: "كل", statementDay: "يوم الكشف", dueDay: "يوم الاستحقاق",
-      archived: "مؤرشف", phone: "الهاتف",
+      archived: "مؤرشف", phone: "الهاتف", sortOrder: "الترتيب",
     } as Record<string, string>,
     values: {
       expense: "مصروف", income: "دخل", transfer: "تحويل", adjustment: "تسوية",

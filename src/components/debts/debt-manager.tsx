@@ -1,16 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Check, HandCoins, Plus, UserPlus } from "lucide-react";
+import { CalendarArrowDown, Check, HandCoins, Plus, UserPlus } from "lucide-react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { CardColumns } from "@/components/ui/columns";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { DateField } from "@/components/ui/date-field";
+import { Grip, lifted, useSortable } from "@/components/ui/sortable";
 import { EntryTags } from "@/components/ui/entry-tags";
 import { DebtEditor, isSettled, outstandingOf, SettleButton, SettleSheet } from "./debt-sheets";
 import { patchDebt, removePerson, savePerson } from "@/app/actions/debts";
+import { sortDebtsByDate } from "@/app/actions/order";
 import { useI18n } from "@/lib/i18n/provider";
 import { isRowClick } from "@/lib/click";
 import { relativeDays, today } from "@/lib/dates";
@@ -22,6 +24,8 @@ export type PersonRecord = {
   name: string;
   phone: string | null;
   note: string | null;
+  /** 0 = never arranged. */
+  sortOrder: number;
   entries: DebtRecord[];
 };
 
@@ -29,6 +33,9 @@ export type PersonRecord = {
 const NEVER = "9999-12-31";
 const byDueDate = (a: DebtRecord, b: DebtRecord) =>
   (a.dueDate ?? NEVER).localeCompare(b.dueDate ?? NEVER) || a.date.localeCompare(b.date);
+
+/** Your own order where there is one, then by date. */
+const byPlace = (a: DebtRecord, b: DebtRecord) => a.sortOrder - b.sortOrder || byDueDate(a, b);
 
 /** When this person next has something to pay or be paid. */
 const nextDue = (person: PersonRecord) =>
@@ -46,7 +53,8 @@ const nextDue = (person: PersonRecord) =>
  *     date it was paid back, because "did I ever pay Ahmad back, and when?" is
  *     a question you ask months later.
  *
- * People are ordered by whose next date comes first, not by name, and anyone
+ * People are ordered by whose next date comes first until you drag them into an
+ * order of your own (one button goes back to dates), and anyone
  * with nothing outstanding drops to a section at the bottom.
  */
 export function DebtManager({ people, cards }: { people: PersonRecord[]; cards: number }) {
@@ -69,12 +77,19 @@ export function DebtManager({ people, cards }: { people: PersonRecord[]; cards: 
   const isClear = (person: PersonRecord) => person.entries.every(isSettled);
   const owing = people
     .filter((person) => !isClear(person))
-    .sort((a, b) => nextDue(a).localeCompare(nextDue(b)) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder || nextDue(a).localeCompare(nextDue(b)) || a.name.localeCompare(b.name),
+    );
   const clear = people.filter(isClear);
+  const sort = useSortable("Person", owing.map((person) => person.id));
+  const arranged = people.some((person) => person.sortOrder > 0 || person.entries.some((entry) => entry.sortOrder > 0));
+  const [sorting, startSorting] = useTransition();
 
-  const card = (person: PersonRecord) => (
+  const card = (person: PersonRecord, grip?: ReactNode) => (
     <PersonCard
       key={person.id}
+      grip={grip}
       person={person}
       onAddDebt={() => setAddingDebt(person.id)}
       onEdit={setEditing}
@@ -100,6 +115,21 @@ export function DebtManager({ people, cards }: { people: PersonRecord[]; cards: 
                 {t.debts.newEntry}
               </button>
             )}
+            {arranged && (
+              <button
+                type="button"
+                disabled={sorting}
+                onClick={() =>
+                  startSorting(async () => {
+                    await sortDebtsByDate();
+                  })
+                }
+                className="btn-ghost px-3 py-2 text-sm"
+              >
+                <CalendarArrowDown className="size-4" />
+                {t.debts.sortByDate}
+              </button>
+            )}
           </div>
         }
       >
@@ -117,11 +147,20 @@ export function DebtManager({ people, cards }: { people: PersonRecord[]; cards: 
           </div>
         )}
 
-        <div className="card-columns">{owing.map(card)}</div>
+        <div className="card-columns">
+          {sort.order.map((id) => {
+            const person = owing.find((p) => p.id === id);
+            return person ? (
+              <div key={id} {...sort.item(id)} className={cn("rounded-2xl", lifted(sort, id))}>
+                {card(person, <Grip sort={sort} id={id} />)}
+              </div>
+            ) : null;
+          })}
+        </div>
 
         {clear.length > 0 && (
           <CollapsibleSection title={t.debts.allClear} meta={String(clear.length)}>
-            <div className="card-columns">{clear.map(card)}</div>
+            <div className="card-columns">{clear.map((person) => card(person))}</div>
           </CollapsibleSection>
         )}
       </CardColumns>
@@ -177,11 +216,13 @@ function TotalCard({
 
 function PersonCard({
   person,
+  grip,
   onAddDebt,
   onEdit,
   onSettle,
 }: {
   person: PersonRecord;
+  grip?: ReactNode;
   onAddDebt: () => void;
   onEdit: (entry: DebtRecord) => void;
   onSettle: (entry: DebtRecord) => void;
@@ -191,8 +232,8 @@ function PersonCard({
   const open = person.entries.filter((entry) => !isSettled(entry));
   const settled = person.entries.filter(isSettled);
 
-  const lent = open.filter((entry) => entry.direction === "lent").sort(byDueDate);
-  const borrowed = open.filter((entry) => entry.direction === "borrowed").sort(byDueDate);
+  const lent = open.filter((entry) => entry.direction === "lent").sort(byPlace);
+  const borrowed = open.filter((entry) => entry.direction === "borrowed").sort(byPlace);
 
   const sum = (entries: DebtRecord[]) =>
     entries.reduce((total, entry) => total + outstandingOf(entry), 0);
@@ -200,7 +241,10 @@ function PersonCard({
   return (
     <section className="card p-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate font-medium">{person.name}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          {grip}
+          <span className="min-w-0 truncate font-medium">{person.name}</span>
+        </span>
         <span className="flex shrink-0 items-baseline gap-2 text-sm">
           {lent.length > 0 && (
             <span className="tnum font-semibold text-income">+{money(sum(lent))}</span>
@@ -269,15 +313,27 @@ function DirectionGroup({
   onEdit: (entry: DebtRecord) => void;
   onSettle: (entry: DebtRecord) => void;
 }) {
+  const sort = useSortable("DebtEntry", entries.map((entry) => entry.id));
   return (
     <div>
       <div className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
         {label}
       </div>
       <div className="flex flex-col gap-1">
-        {entries.map((entry) => (
-          <DebtRow key={entry.id} entry={entry} onEdit={onEdit} onSettle={onSettle} />
-        ))}
+        {sort.order.map((id) => {
+          const entry = entries.find((e) => e.id === id);
+          return entry ? (
+            <div key={id} {...sort.item(id)} className={cn("rounded-xl", lifted(sort, id))}>
+              <DebtRow
+                entry={entry}
+                onEdit={onEdit}
+                onSettle={onSettle}
+                // Nothing to arrange when there's only one.
+                grip={entries.length > 1 && <Grip sort={sort} id={id} />}
+              />
+            </div>
+          ) : null;
+        })}
       </div>
     </div>
   );
@@ -285,10 +341,12 @@ function DirectionGroup({
 
 function DebtRow({
   entry,
+  grip,
   onEdit,
   onSettle,
 }: {
   entry: DebtRecord;
+  grip?: ReactNode;
   onEdit: (entry: DebtRecord) => void;
   onSettle: (entry: DebtRecord) => void;
 }) {
@@ -327,6 +385,7 @@ function DebtRow({
         pending && "opacity-60",
       )}
     >
+      {grip}
       {settled ? (
         <Check className="size-4 shrink-0 text-income" />
       ) : (
